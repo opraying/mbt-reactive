@@ -1,0 +1,157 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/reactive/ReactiveTopology"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const DISPOSED : Int32 = -3
+
+pub const MAX_RUNS : Int64 = 1000000
+
+pub const NONE : Int32 = -1
+
+pub const UNOWNED : Int32 = -2
+
+// Errors
+
+// Types and methods
+pub(all) struct Frame {
+  parent : Frame?
+  key : Int32
+  slot : Int32
+  origin : Int32
+  release : () -> Unit
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Kind {
+  Signal
+  Memo
+  Effect
+  UserEffect
+  Root
+  Free
+}
+pub fn Kind::equal(Self, Self) -> Bool
+pub fn Kind::not_equal(Self, Self) -> Bool
+pub fn Kind::to_repr(Self) -> @debug.Repr
+pub impl Show for Kind
+
+#derive(Eq, @debug.Debug)
+pub struct NodeInfo {
+  id : Int32
+  kind : Kind
+  lazy_eval : Bool
+  state : Int32
+  owner : Int32
+  observer_count : Int32
+  dependencies : Array[Int32]
+  disposed : Bool
+  parked : Bool
+}
+pub fn NodeInfo::equal(Self, Self) -> Bool
+pub fn NodeInfo::not_equal(Self, Self) -> Bool
+pub fn NodeInfo::to_repr(Self) -> @debug.Repr
+
+pub(all) enum Outcome {
+  Changed
+  Same
+  Failed(Error)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SavedOwner {
+  id : Int32
+  generation : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Stats {
+  active_nodes : Int32
+  total_slots : Int32
+  evaluations : Int64
+  cache_hits : Int64
+  dirtyings : Int64
+  cleanings : Int64
+  projection_prunes : Int64
+  edge_reuses : Int64
+  edge_allocs : Int64
+  disposals : Int64
+}
+pub fn Stats::equal(Self, Self) -> Bool
+pub fn Stats::not_equal(Self, Self) -> Bool
+pub fn Stats::to_repr(Self) -> @debug.Repr
+pub impl Show for Stats
+
+pub struct Topology {
+  // private fields
+}
+pub fn[R] Topology::batch(Self, () -> R raise?) -> R raise?
+pub fn Topology::clear_failures(Self) -> Unit
+pub fn Topology::collecting_effects(Self) -> Bool
+pub fn Topology::context(Self) -> Frame?
+pub fn Topology::context_of(Self, Int32) -> Frame?
+pub fn Topology::dispose(Self, Int32) -> Unit
+pub fn Topology::dispose_owner(Self, Int32) -> Unit
+pub fn Topology::disposed(Self, Int32) -> Bool
+pub fn Topology::drop_handle(Self, Int32) -> Unit
+pub fn Topology::effect_node(Self, Kind, () -> Outcome, on_release? : () -> Unit) -> Int32
+pub fn Topology::ensure_memo(Self, Int32, Bool) -> Bool
+pub fn Topology::ensure_memo_cycle(Self, Int32) -> Bool
+pub fn Topology::enter_owner(Self, Int32) -> SavedOwner
+pub fn Topology::failure_count(Self) -> Int32
+pub fn Topology::generation(Self, Int32) -> Int32
+pub fn Topology::has_owner(Self) -> Bool
+pub fn Topology::has_run(Self, Int32) -> Bool
+pub fn Topology::in_round(Self) -> Bool
+pub fn Topology::is_live_owner(Self, Int32) -> Bool
+pub fn Topology::is_parked(Self, Int32) -> Bool
+pub fn Topology::is_running(Self, Int32) -> Bool
+pub fn Topology::kind(Self, Int32) -> Kind
+pub fn Topology::lazy_memo_node(Self, () -> Outcome, handle? : Bool, on_release? : () -> Unit) -> Int32
+pub fn Topology::leave_owner(Self, SavedOwner) -> Unit
+pub fn Topology::listener(Self) -> Int32
+pub fn Topology::live(Self, Int32, Int32) -> Bool
+pub fn Topology::lookup_frame(Self, Int32) -> Int32?
+pub fn Topology::memo_node(Self, () -> Outcome, handle? : Bool, on_release? : () -> Unit) -> Int32
+pub fn Topology::new() -> Self
+pub fn Topology::notify(Self, Int32) -> Unit
+pub fn Topology::observer_count(Self, Int32) -> Int32
+pub fn Topology::on_cleanup(Self, () -> Unit) -> Bool
+pub fn Topology::owned_signal_node(Self) -> Int32
+pub fn Topology::owner(Self) -> Int32
+pub fn Topology::parent(Self, Int32) -> Int32
+pub fn Topology::park(Self, Int32) -> Unit
+pub fn Topology::parked_count(Self) -> Int32
+pub fn Topology::provide_frame(Self, Int32, Int32, () -> Unit) -> Bool
+pub fn Topology::read(Self, Int32) -> Unit
+pub fn Topology::read_cycle(Self, Int32) -> Bool
+pub fn Topology::read_select(Self, Int32, () -> Bool) -> Unit
+pub fn Topology::reset_stats(Self) -> Unit
+pub fn[R] Topology::run_updates(Self, Bool, () -> R raise?) -> R raise?
+pub fn Topology::set_handle(Self, Int32) -> Unit
+pub fn Topology::set_listener(Self, Int32) -> Int32
+pub fn Topology::set_owner(Self, Int32) -> Int32
+pub fn Topology::set_park_guard(Self, Int32, Int32) -> Unit
+pub fn Topology::set_schedule_hook(Self, (() -> Unit)?) -> Unit
+pub fn Topology::signal_node(Self) -> Int32
+pub fn Topology::slots(Self) -> (Int32, Int32)
+pub fn Topology::snapshot(Self) -> Array[NodeInfo]
+pub fn Topology::stats(Self) -> Stats
+pub fn Topology::take_failures(Self) -> Array[(Int32, Error)]
+pub fn Topology::take_runaway(Self) -> Bool
+pub fn Topology::track_projected(Self, Int32, () -> Bool) -> Unit
+pub fn Topology::trigger_schedule(Self) -> Unit
+pub fn Topology::unpark(Self, Int32) -> Unit
+pub fn[R] Topology::untrack(Self, () -> R raise?) -> R raise?
+pub fn Topology::update_computation(Self, Int32) -> Unit
+pub fn[R] Topology::with_owned_scope(Self, (Int32) -> R raise?) -> R raise?
+pub fn[R] Topology::with_owner(Self, Int32, () -> R raise?) -> R raise?
+pub fn[R] Topology::with_root(Self, () -> R raise?) -> (Int32, R) raise?
+pub fn[R] Topology::with_root_under(Self, Int32, () -> R raise?) -> (Int32, R) raise?
+
+// Type aliases
+
+// Traits

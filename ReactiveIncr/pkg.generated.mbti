@@ -1,0 +1,146 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/reactive/ReactiveIncr"
+
+import {
+  "moonbitlang/core/debug",
+  "opraying/reactive/Reactive",
+  "opraying/reactive/ReactiveTopology",
+}
+
+// Values
+pub fn[T : Eq] list_filter_lazy(Scope, (T) -> Bool) -> MemoTable[IncrList[T], IncrList[T]]
+
+pub fn[A : Eq, B : Eq] list_map_lazy(Scope, (A) -> B) -> MemoTable[IncrList[A], IncrList[B]]
+
+pub fn[T : Eq + Compare] list_merge(Scope) -> MemoTable[(IncrList[T], IncrList[T]), IncrList[T]]
+
+pub fn[T : Eq + Compare] mergesort_list_of_tree(Scope) -> MemoTable[IncrTree[T], IncrList[T]]
+
+pub fn[T : Eq, R : Eq] monoid_of_tree(Scope, R, (T) -> R, (R, R) -> R) -> MemoTable[IncrTree[T], R]
+
+pub fn name_fork(Name) -> (Name, Name)
+
+pub fn name_fork3(Name) -> (Name, Name, Name)
+
+pub fn name_fork4(Name) -> (Name, Name, Name, Name)
+
+pub fn name_of_int(Int32) -> Name
+
+pub fn name_of_string(String) -> Name
+
+pub fn name_pair(Name, Name) -> Name
+
+pub fn name_unit() -> Name
+
+pub fn[T : Eq, R : Eq] tree_fold_up(Scope, nil~ : () -> R, leaf~ : (T) -> R, bin~ : (Int32, R, R) -> R, name~ : (Name, Int32, R, R) -> R) -> MemoTable[IncrTree[T], R]
+
+pub fn[T : Hash + Eq] tree_of_list(Scope, reverse? : Bool) -> MemoTable[IncrList[T], IncrTree[T]]
+
+// Errors
+
+// Types and methods
+pub struct Art[T] {
+  // private fields
+}
+pub fn[T] Art::equal(Self[T], Self[T]) -> Bool
+pub fn[T] Art::force(Self[T]) -> T
+pub fn[T] Art::force_cycle(Self[T], T?) -> T
+pub fn[T, U : Eq] Art::force_map(Self[T], (T) -> U) -> U
+pub fn[T] Art::hash(Self[T]) -> Int32
+pub fn[T] Art::hash_combine(Self[T], Hasher) -> Unit
+pub fn[T, U : Eq] Art::map(Self[T], (T) -> U) -> Self[U]
+pub fn[T] Art::node_id(Self[T]) -> Int32?
+pub fn[T] Art::not_equal(Self[T], Self[T]) -> Bool
+pub fn[T] Art::set(Self[T], T) -> Unit
+pub fn[T] Art::to_repr(Self[T]) -> @debug.Repr
+pub impl[T] Eq for Art[T]
+pub impl[T] Hash for Art[T]
+pub impl[T] @debug.Debug for Art[T]
+
+pub struct CellTable[T] {
+  // private fields
+}
+pub fn[T : Eq] CellTable::cell(Self[T], Name, T) -> Art[T]
+pub fn[T : Hash + Eq] CellTable::intern(Self[T], T) -> Art[T]
+pub fn[T] CellTable::new(Scope) -> Self[T]
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum IncrList[T] {
+  Nil
+  Cons(T, IncrList[T])
+  Named(Name, IncrList[T])
+  Art(Art[IncrList[T]])
+}
+pub fn[T] IncrList::eager(Self[T]) -> Self[T]
+pub fn[T : Eq] IncrList::equal(Self[T], Self[T]) -> Bool
+pub fn[T] IncrList::from_array(ArrayView[T]) -> Self[T]
+pub fn[T : Hash] IncrList::hash(Self[T]) -> Int32
+pub fn[T : Hash] IncrList::hash_combine(Self[T], Hasher) -> Unit
+pub fn[T] IncrList::is_empty(Self[T]) -> Bool
+pub fn[T : Eq] IncrList::not_equal(Self[T], Self[T]) -> Bool
+pub fn[T] IncrList::to_array(Self[T], limit? : Int32) -> Array[T]
+pub fn[T : @debug.Debug] IncrList::to_repr(Self[T]) -> @debug.Repr
+pub fn[T] IncrList::uncons(Self[T]) -> (T, Self[T])?
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum IncrTree[T] {
+  Nil
+  Leaf(T)
+  Bin(Int32, IncrTree[T], IncrTree[T])
+  Named(Name, Int32, IncrTree[T], IncrTree[T])
+  Art(Art[IncrTree[T]])
+}
+pub fn[T : Eq] IncrTree::equal(Self[T], Self[T]) -> Bool
+pub fn[T] IncrTree::from_array(ArrayView[T]) -> Self[T]
+pub fn[T : Hash] IncrTree::hash(Self[T]) -> Int32
+pub fn[T : Hash] IncrTree::hash_combine(Self[T], Hasher) -> Unit
+pub fn[T : Eq] IncrTree::not_equal(Self[T], Self[T]) -> Bool
+pub fn[T] IncrTree::to_array(Self[T], reverse? : Bool) -> Array[T]
+pub fn[T] IncrTree::to_list(Self[T]) -> IncrList[T]
+pub fn[T : @debug.Debug] IncrTree::to_repr(Self[T]) -> @debug.Repr
+
+pub struct MemoTable[A, T] {
+  // private fields
+}
+pub fn[A : Hash + Eq, T : Eq] MemoTable::call(Self[A, T], A) -> T
+pub fn[A, T] MemoTable::len(Self[A, T]) -> Int32
+pub fn[A : Eq, T : Eq] MemoTable::named(Self[A, T], Name, A) -> Art[T]
+pub fn[A, T] MemoTable::new(Scope, (A) -> T, max_entries? : Int32) -> Self[A, T]
+pub fn[A, T] MemoTable::recursive(Scope, (Self[A, T], A) -> T, max_entries? : Int32) -> Self[A, T]
+pub fn[A : Hash + Eq, T : Eq] MemoTable::structural(Self[A, T], A) -> Art[T]
+pub fn[A, T] MemoTable::sweep_unobserved(Self[A, T]) -> Int32
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Name {
+  Unit
+  Int(Int32)
+  Text(String)
+  Pair(Name, Name)
+  Left(Name)
+  Right(Name)
+}
+pub fn Name::equal(Self, Self) -> Bool
+pub fn Name::hash(Self) -> Int32
+pub fn Name::hash_combine(Self, Hasher) -> Unit
+pub fn Name::not_equal(Self, Self) -> Bool
+pub fn Name::to_repr(Self) -> @debug.Repr
+
+pub struct Scope {
+  // private fields
+}
+pub fn[T : Eq] Scope::cell(Self, T) -> Art[T]
+pub fn Scope::dispose(Self) -> Unit
+pub fn Scope::graph(Self) -> @Reactive.Graph
+pub fn Scope::is_disposed(Self) -> Bool
+pub fn Scope::is_naive(Self) -> Bool
+pub fn Scope::new(@Reactive.Graph, naive? : Bool) -> Self
+pub fn[T] Scope::ns(Self, Name, () -> T raise?) -> T raise?
+pub fn Scope::owner(Self) -> @Reactive.Owner
+pub fn[T] Scope::put(Self, T) -> Art[T]
+pub fn Scope::standalone(naive? : Bool) -> Self
+pub fn Scope::stats(Self) -> @ReactiveTopology.Stats
+pub fn[T : Eq] Scope::thunk(Self, () -> T) -> Art[T]
+
+// Type aliases
+
+// Traits

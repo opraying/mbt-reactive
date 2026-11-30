@@ -1,0 +1,8 @@
+import {
+  "opraying/reactive/Reactive",
+  "opraying/reactive/ReactiveIncr",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "native+js"

@@ -1,0 +1,8 @@
+_build/
+_cache/
+_release/
+target/
+.mooncakes/
+.direnv/
+.DS_Store
+*.log

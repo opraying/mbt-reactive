@@ -1,0 +1,203 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/reactive/Reactive"
+
+import {
+  "moonbitlang/core/debug",
+  "opraying/reactive/ReactiveTopology",
+}
+
+// Values
+pub fn[R] batch(() -> R raise?) -> R raise?
+
+pub fn create_effect(() -> Unit) -> Owner
+
+pub fn create_render_effect(() -> Unit) -> Owner
+
+pub fn longest_increasing_subsequence(ArrayView[Int32]) -> Array[Bool]
+
+pub fn on_cleanup(() -> Unit) -> Unit
+
+pub fn[T] provide_context(ContextKey[T], T) -> Bool
+
+pub fn[R] unowned(() -> R raise?) -> R raise?
+
+pub fn[R] untrack(() -> R raise?) -> R raise?
+
+pub fn[T] use_context(ContextKey[T]) -> T?
+
+pub fn version() -> String
+
+pub fn[R] with_owner((Owner) -> R raise?) -> R raise?
+
+pub fn[R] with_root(() -> R raise?) -> (Owner, R) raise?
+
+// Errors
+
+// Types and methods
+pub struct ContextKey[T] {
+  // private fields
+}
+pub fn[T] ContextKey::new(default? : T) -> Self[T]
+
+pub struct Graph {
+  // private fields
+}
+pub fn[R] Graph::batch(Self, () -> R raise?) -> R raise?
+pub fn Graph::clear_failures(Self) -> Unit
+pub fn Graph::current_owner(Self) -> Owner?
+pub fn Graph::default_graph() -> Self
+pub fn Graph::dispose_owner(Self, Owner) -> Unit
+pub fn Graph::effect(Self, () -> Unit) -> Owner
+pub fn Graph::failure_count(Self) -> Int32
+pub fn Graph::has_owner(Self) -> Bool
+pub fn[T : Eq] Graph::lazy_memo(Self, () -> T) -> LazyMemo[T]
+pub fn[T] Graph::lazy_memo_with(Self, () -> T, same~ : (T, T) -> Bool) -> LazyMemo[T]
+pub fn[T : Eq] Graph::memo(Self, () -> T) -> Memo[T]
+pub fn[T] Graph::memo_with(Self, () -> T, same~ : (T, T) -> Bool) -> Memo[T]
+pub fn Graph::new() -> Self
+pub fn Graph::on_cleanup(Self, () -> Unit) -> Unit
+pub fn[T] Graph::provide(Self, ContextKey[T], T) -> Bool
+pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(Self, () -> ArrayView[T], key~ : (T) -> K, mount_row~ : (ReadSignal[T], ReadSignal[Int32]) -> Row, reconcile_rows~ : (ArrayView[Row], ArrayView[Bool]) -> Unit, unmount_row? : (Row) -> Unit) -> Owner
+pub fn Graph::render_effect(Self, () -> Unit) -> Owner
+pub fn Graph::reset_stats(Self) -> Unit
+pub fn[R] Graph::root(Self, () -> R raise?) -> (Owner, R) raise?
+pub fn[R] Graph::run_with_owner(Self, Owner, () -> R raise?) -> R raise?
+pub fn Graph::set_schedule_hook(Self, (() -> Unit)?) -> Unit
+pub fn[T : Eq] Graph::signal(Self, T) -> Signal[T]
+pub fn[T] Graph::signal_with(Self, T, same~ : (T, T) -> Bool) -> Signal[T]
+pub fn Graph::snapshot(Self) -> Array[@ReactiveTopology.NodeInfo]
+pub fn Graph::stats(Self) -> @ReactiveTopology.Stats
+pub fn Graph::take_failures(Self) -> Array[(Int32, Error)]
+pub fn Graph::take_runaway(Self) -> Bool
+pub fn Graph::topology(Self) -> @ReactiveTopology.Topology
+pub fn Graph::try_effect(Self, () -> Unit raise) -> Owner
+pub fn[T : Eq] Graph::try_lazy_memo(Self, () -> T raise) -> LazyMemo[T]
+pub fn[T] Graph::try_lazy_memo_with(Self, () -> T raise, same~ : (T, T) -> Bool) -> LazyMemo[T]
+pub fn[T : Eq] Graph::try_memo(Self, () -> T raise) -> Memo[T]
+pub fn[T] Graph::try_memo_with(Self, () -> T raise, same~ : (T, T) -> Bool) -> Memo[T]
+pub fn Graph::try_render_effect(Self, () -> Unit raise) -> Owner
+pub fn[R] Graph::unowned(Self, () -> R raise?) -> R raise?
+pub fn[R] Graph::untrack(Self, () -> R raise?) -> R raise?
+pub fn[T] Graph::use_context(Self, ContextKey[T]) -> T?
+pub fn[R] Graph::with_owner(Self, (Owner) -> R raise?) -> R raise?
+
+pub struct LazyMemo[T] {
+  // private fields
+}
+pub fn[T] LazyMemo::as_read(Self[T]) -> ReadSignal[T]
+pub fn[T] LazyMemo::get(Self[T]) -> T
+pub fn[T] LazyMemo::get_cycle(Self[T], T?) -> T
+pub fn[T] LazyMemo::id(Self[T]) -> Int32
+pub fn[T : Eq] LazyMemo::new(() -> T) -> Self[T]
+pub fn[T] LazyMemo::new_with(() -> T, same~ : (T, T) -> Bool) -> Self[T]
+pub fn[T] LazyMemo::peek(Self[T]) -> T?
+pub fn[T, U : Eq] LazyMemo::select(Self[T], (T) -> U) -> U
+pub fn[T, U] LazyMemo::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
+
+pub struct Memo[T] {
+  // private fields
+}
+pub fn[T] Memo::as_read(Self[T]) -> ReadSignal[T]
+pub fn[T] Memo::get(Self[T]) -> T
+pub fn[T] Memo::id(Self[T]) -> Int32
+pub fn[T : Eq] Memo::new(() -> T) -> Self[T]
+pub fn[T] Memo::new_with(() -> T, same~ : (T, T) -> Bool) -> Self[T]
+pub fn[T] Memo::peek(Self[T]) -> T?
+pub fn[T, U : Eq] Memo::select(Self[T], (T) -> U) -> U
+pub fn[T, U] Memo::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
+
+#alias(ReactiveEffect)
+pub struct Owner {
+  // private fields
+}
+pub fn Owner::dispose(Self) -> Unit
+pub fn Owner::id(Self) -> Int32
+pub fn Owner::is_live(Self) -> Bool
+pub fn Owner::is_parked(Self) -> Bool
+pub fn Owner::park(Self) -> Unit
+pub fn Owner::unpark(Self) -> Unit
+
+pub struct PathNode {
+  // private fields
+}
+pub fn PathNode::child(Self, PathStep) -> Self
+pub fn PathNode::child_count(Self) -> Int32
+pub fn PathNode::get_child(Self, PathStep) -> Self?
+pub fn PathNode::notify(Self) -> Unit
+pub fn PathNode::signal_id(Self) -> Int32
+pub fn PathNode::step(Self) -> PathStep?
+pub fn PathNode::track(Self) -> Unit
+pub fn PathNode::version(Self) -> Int32
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum PathStep {
+  Field(String)
+  Index(Int32)
+  Key(String)
+  Len
+}
+
+pub struct PathStore {
+  // private fields
+}
+pub fn PathStore::commit(Self, PathVal, PathVal) -> Unit
+pub fn PathStore::dispose(Self) -> Unit
+pub fn PathStore::find(Self, ArrayView[PathStep]) -> PathNode?
+pub fn PathStore::new(Graph) -> Self
+pub fn PathStore::node(Self, ArrayView[PathStep]) -> PathNode
+pub fn PathStore::node_count(Self) -> Int32
+pub fn PathStore::notify(Self, ArrayView[PathStep], subtree? : Bool) -> Unit
+pub fn PathStore::prune(Self) -> Int32
+pub fn[T] PathStore::read_at(Self, ArrayView[PathStep], () -> T) -> T
+pub fn PathStore::root(Self) -> PathNode
+pub fn PathStore::track(Self, ArrayView[PathStep]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PathVal {
+  Null
+  Bool(Bool)
+  Int(Int32)
+  Number(Double)
+  Str(String)
+  Array(Array[PathVal])
+  Struct(Map[String, PathVal])
+}
+pub fn PathVal::object(ArrayView[(String, Self)]) -> Self
+
+pub struct ReadSignal[T] {
+  // private fields
+}
+pub fn[T] ReadSignal::constant(T) -> Self[T]
+pub fn[T] ReadSignal::from_fn(() -> T, peek~ : () -> T, graph? : Graph) -> Self[T]
+pub fn[T] ReadSignal::get(Self[T]) -> T
+pub fn[T, U] ReadSignal::map(Self[T], (T) -> U) -> Self[U]
+pub fn[T] ReadSignal::peek(Self[T]) -> T
+pub fn[T, U : Eq] ReadSignal::select(Self[T], (T) -> U) -> U
+pub fn[T, U] ReadSignal::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
+
+pub struct Signal[T] {
+  // private fields
+}
+pub fn[T] Signal::get(Self[T]) -> T
+pub fn[T] Signal::id(Self[T]) -> Int32
+pub fn[T] Signal::is_live(Self[T]) -> Bool
+pub fn[T : Eq] Signal::new(T) -> Self[T]
+pub fn[T] Signal::new_with(T, same~ : (T, T) -> Bool) -> Self[T]
+pub fn[T] Signal::peek(Self[T]) -> T
+pub fn[T] Signal::read_only(Self[T]) -> ReadSignal[T]
+pub fn[T, U : Eq] Signal::select(Self[T], (T) -> U) -> U
+pub fn[T, U] Signal::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
+pub fn[T] Signal::set(Self[T], T) -> Bool
+pub fn[T] Signal::subscribe(Self[T], (T) -> Unit) -> () -> Unit
+pub fn[T] Signal::try_get(Self[T]) -> T?
+pub fn[T] Signal::try_set(Self[T], T) -> Bool
+pub fn[T] Signal::update(Self[T], (T) -> T) -> Bool
+
+// Type aliases
+pub using @ReactiveTopology {type Kind}
+
+pub using @ReactiveTopology {type NodeInfo}
+
+pub using @ReactiveTopology {type Stats}
+
+// Traits
