@@ -1,0 +1,11 @@
+import {
+  "opraying/reactive/Reactive" @reactive,
+  "opraying/reactive/ReactiveIncr" @incr,
+  "moonbitlang/core/env",
+}
+
+options(
+  "is-main": true,
+)
+
+supported_targets = "native+js"

@@ -44,6 +44,7 @@ const SKIP_DIRS = new Set([
   "generated",
   "reference",
   "examples",
+  "bench",
   "deps",
   "metadata",
   "target",

@@ -28,9 +28,13 @@ def parse_moon_pkg_non_test_imports(pkg_file):
             line = re.sub(r"//.*", "", line).strip()
             if not line:
                 continue
-            am = re.match(r'"([^"]+)"\s+as\s+@?([A-Za-z_][A-Za-z0-9_]*)', line)
+            am = re.match(r'"([^"]+)"(?:\s+as)?\s+@([A-Za-z_][A-Za-z0-9_]*)', line)
             if am:
                 aliases.add(am.group(2))
+                continue
+            am_as = re.match(r'"([^"]+)"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)', line)
+            if am_as:
+                aliases.add(am_as.group(2))
                 continue
             pm = re.match(r'"([^"]+)"', line)
             if pm:
