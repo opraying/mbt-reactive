@@ -1,24 +1,24 @@
 # reactive (`mbt-reactive`)
 
-Pure-MoonBit fine-grained push-pull reactivity & incremental computation engine (`opraying/reactive`, `0.1.0`): zero-FFI `native+js` packages (`ReactiveTopology`, `Reactive`, `ReactiveIncr`).
+Pure-MoonBit fine-grained push-pull reactivity & incremental computation engine (`opraying/reactive`, `native+js`, zero FFI).
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `ReactiveTopology/` | Value-free arena & Solid 1.9 topological scheduler (`supported_targets = "native+js"`, zero FFI). |
-| `Reactive/` | Typed reactive facade (`Graph`, `Owner`, `Signal`, `Memo`, `LazyMemo`, `ReadSignal`, `ContextKey`, `PathStore`, `reconcile_keyed`). |
-| `ReactiveIncr/` | Owner-scoped Adapton-style incremental collections & memo tables (`Scope`, `Art`, `MemoTable`, `CellTable`, `IncrList`, `IncrTree`). |
-| `examples/` | Runnable sample applications (`examples/hello`). |
-| `scripts/` | `reactive-build.sh`, `ci.sh`, `check-tree.sh`, `check-fmt.sh`, `pack-sdk.sh`, `test-sdk-consumer.sh`, `new-app.sh`, `api-snapshot.sh`, `check-mbt-idioms.mjs`. |
+| `ReactiveTopology/` | Value-free arena & topological scheduler (`native+js`, zero FFI) |
+| `Reactive/` | Typed reactive facade (`Graph`, `Owner`, `Signal`, `Memo`, `LazyMemo`, `ReadSignal`, `ContextKey`, `PathStore`, `reconcile_keyed`) |
+| `ReactiveIncr/` | Owner-scoped Adapton-style incremental collections (`Scope`, `Art`, `MemoTable`, `CellTable`, `IncrList`, `IncrTree`) |
+| `examples/` | Runnable sample applications (`examples/hello`) |
+| `scripts/` | `reactive-build.sh`, `ci.sh`, `check-tree.sh`, `check-fmt.sh`, `check-mbt-idioms.mjs`, `pack-sdk.sh`, `test-sdk-consumer.sh`, `new-app.sh`, `api-snapshot.sh` |
+| `BUILD.md`, `README.md` | Build cookbook and human introduction |
 
 ## Invariants
 
-- **Strict target isolation**: Every package declares `supported_targets = "native+js"` with zero `extern` FFI declarations and zero external module dependencies, compiling and passing tests cleanly on both `--target native` and `--target js`.
-- **Consumer neutrality**: Zero consumer-specific internal names or machine-local paths in source files or docs.
-- **No generated TypeScript or JavaScript in git**: `check-tree.sh` rejects any `.ts`/`.js`/`.mts`/`.cjs` files.
-- **Single-process checking**: `./scripts/reactive-build.sh check` runs ONE `moon check --deny-warn` per target (`native`, `js`), never per-package loops.
-- **No machine-local paths**: Resolve tools via `PATH`, `MOON_HOME`, and `API_BASELINE_DIR`.
+- **Strict target isolation**: Every package declares `supported_targets = "native+js"` with zero `extern` FFI declarations and zero external module dependencies, compiling and passing tests on both `--target native` and `--target js`.
+- **Consumer neutrality & tree hygiene**: Zero consumer-specific names; zero tracked `.ts`/`.js`/`.mts`/`.cjs` (`check-tree.sh`).
+- **Single-process checking & loop bans**: `./scripts/reactive-build.sh check` runs ONE `moon check --deny-warn` per target (`native`, `js`). Never loop `for p in ...; moon check`, never `rm -rf _build` first, and never run `ci.sh` per save.
+- **No machine-local paths or credentials**: Resolve tools via `PATH`, `MOON_HOME`, and `API_BASELINE_DIR`.
 
 ## Forced Recipes
 
@@ -34,7 +34,7 @@ Pure-MoonBit fine-grained push-pull reactivity & incremental computation engine 
 | R14 | Force generate hook | `./scripts/reactive-build.sh generate --force` | `rm -rf _build` |
 | R15 | Targeted generate hook | `./scripts/reactive-build.sh generate <Pkg>` | ad-hoc scripts |
 
-## Emitter and Performance Guardrails
+## Guardrails
 
 - **Write-if-changed**: Pure-MoonBit source tree (no codegen emitter); keep `moon info` and `moonfmt` idempotent so warm `moon check` stays incremental.
 - **Regression check**: After modifying build or packaging scripts, run `../../mbt-platforms/verify-script-ux.sh` and `../../mbt-platforms/bench-platforms.py --help`.
