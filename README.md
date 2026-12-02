@@ -1,28 +1,36 @@
-# `opraying/reactive` (`mbt-reactive`)
+# opraying/reactive
 
-Zero-FFI, dual-target (`native + js`) fine-grained push-pull reactivity and incremental computation engine for MoonBit (`v0.10.22+`).
+Fine-grained reactivity for MoonBit, on `native` and `js`, with no FFI. A graph holds signals, memos, and owners. An incremental layer computes over the same graph and throws away work the reader did not ask for.
+
+`opraying/ui`, `opraying/effect-ui`, and `opraying/reconciler` sit on this graph. They do not grow a second reactive runtime.
+
+## Scripts
+
+`./scripts/reactive-build.sh` is the entry point: `check` and `test`. `./scripts/ci.sh` is the full gate. `./scripts/new-app.sh` scaffolds an example. Commands and invariants are in `AGENTS.md`.
+
+## Design
+
+Writes mark nodes dirty. Reads pull values, so a memo that nobody reads does not run. An owner disposes, parks, or unparks the effects created under it. The incremental layer is demand-driven: a tree fold recomputes the nodes the forced result depends on.
+
+## Example
+
+`examples/hello` builds a signal, a memo, and a folded tree:
+
+```moonbit
+fn main {
+  let g = @Reactive.Graph::new()
+  let count = g.signal(2)
+  let doubled = g.memo(() => count.get() * 2)
+  println(doubled.get().to_string())
+}
+```
+
+Run it with `moon run examples/hello` on `native` or `js`.
 
 ## Packages
 
-| Package | Role |
-| :--- | :--- |
-| `ReactiveTopology` | Low-level value-free arena & Solid 1.9 push-pull topological scheduler (`Topology`, `Kind`, `Outcome`, `Frame`, `Stats`, `NodeInfo`). Designed for both typed MoonBit facades and cross-VM/FFI topology hosts. |
-| `Reactive` | Ergonomic typed reactive core: `Graph`, `Owner` (`dispose` / `park` / `unpark`), `Signal[T]`, `Memo[T]`, `LazyMemo[T]` (with cycle cutting), `ReadSignal[T]`, zero-node projection `select`, `ContextKey[T]`, `PathStore`, headless keyed LIS reconciler (`reconcile_keyed`), and default-graph convenience helpers. |
-| `ReactiveIncr` | Owner-scoped Adapton-style demand-driven incremental engine (`Scope`, `Art[T]`, `MemoTable[A, T]`, `CellTable[T]`, `IncrList[T]`, `IncrTree[T]`, `monoid_of_tree`, `mergesort_list_of_tree`, `tree_of_list`) sharing the same reactive graph. |
+`ReactiveTopology` is the value-free arena and the scheduler. `Reactive` is the typed graph: `Signal`, `Memo`, `Owner`, and `ContextKey`. `ReactiveIncr` is the demand-driven layer: cells, memo tables, and incremental lists and trees.
 
-## Quick Start
+## License
 
-```moonbit
-let g = @Reactive.Graph::new()
-let count = g.signal(1)
-let doubled = g.memo(fn() { count.get() * 2 })
-let (owner, _) = g.root(fn() {
-  ignore(g.render_effect(fn() { println(doubled.get()) }))
-})
-ignore(count.set(2))
-owner.dispose()
-```
-
-## Build & Verify
-
-See [`BUILD.md`](BUILD.md) and [`AGENTS.md`](AGENTS.md).
+Apache-2.0. Copyright the opraying contributors.
