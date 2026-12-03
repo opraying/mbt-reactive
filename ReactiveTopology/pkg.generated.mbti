@@ -133,6 +133,7 @@ pub fn Topology::reset_stats(Self) -> Unit
 pub fn[R] Topology::run_updates(Self, Bool, () -> R raise?) -> R raise?
 pub fn Topology::set_handle(Self, Int32) -> Unit
 pub fn Topology::set_listener(Self, Int32) -> Int32
+pub fn Topology::set_on_release(Self, Int32, (() -> Unit)?) -> Unit
 pub fn Topology::set_owner(Self, Int32) -> Int32
 pub fn Topology::set_park_guard(Self, Int32, Int32) -> Unit
 pub fn Topology::set_schedule_hook(Self, (() -> Unit)?) -> Unit

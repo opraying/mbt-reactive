@@ -101,9 +101,9 @@ pub fn Topology::signal_node(self : Topology) -> Int32 {
 pub fn Topology::owned_signal_node(self : Topology) -> Int32 {
   let id = self.alloc(Signal)
   let owner = self.owner
-  if owner == DISPOSED {
+  if owner == DISPOSED || (is_node(owner) && !self.is_live_owner(owner)) {
     self.release(id)
-  } else if is_node(owner) {
+  } else if self.is_live_owner(owner) {
     let gen = self.nodes[id].generation
     self.nodes[id].owner = owner
     self.nodes[id].owner_slot = self.nodes[owner].push_owned(id, gen)
@@ -125,9 +125,10 @@ fn Topology::computation(
   n.run = Some(run)
   n.on_release = on_release
   n.state = STALE
-  n.owner = if is_node(owner) { owner } else { NONE }
+  let live_owner = self.is_live_owner(owner)
+  n.owner = if live_owner { owner } else { NONE }
   n.context = context
-  if is_node(owner) {
+  if live_owner {
     n.owner_slot = self.nodes[owner].push_owned(id, n.generation)
   }
   id
@@ -139,9 +140,10 @@ fn Topology::root_node(self : Topology, owned_by_parent : Bool) -> Int32 {
   let id = self.alloc(Root)
   let context = self.context_of(current)
   let n = self.nodes[id]
-  n.owner = if current == DISPOSED { NONE } else { current }
+  let live_owner = self.is_live_owner(current)
+  n.owner = if live_owner { current } else { NONE }
   n.context = context
-  if owned_by_parent && is_node(current) {
+  if owned_by_parent && live_owner {
     n.owner_slot = self.nodes[current].push_owned(id, n.generation)
   }
   id
@@ -150,7 +152,7 @@ fn Topology::root_node(self : Topology, owned_by_parent : Bool) -> Int32 {
 ///|
 /// Return the context frame chain visible to `owner`, innermost first.
 pub fn Topology::context_of(self : Topology, owner : Int32) -> Frame? {
-  if !is_node(owner) {
+  if !self.is_live_owner(owner) {
     return None
   }
   self.nodes[owner].context
@@ -172,7 +174,7 @@ pub fn Topology::provide_frame(
   release : () -> Unit,
 ) -> Bool {
   let owner = self.owner
-  if !is_node(owner) {
+  if !self.is_live_owner(owner) {
     release()
     return false
   }
@@ -351,9 +353,27 @@ pub fn Topology::has_owner(self : Topology) -> Bool {
 }
 
 ///|
+/// Attach or clear a release callback invoked once when node `id` is disposed
+/// or released. If `id` is not live and `on_release` is `Some(f)`, runs `f` immediately.
+pub fn Topology::set_on_release(
+  self : Topology,
+  id : Int32,
+  on_release : (() -> Unit)?,
+) -> Unit {
+  if self.is_live_owner(id) {
+    self.nodes[id].on_release = on_release
+  } else {
+    match on_release {
+      Some(f) => f()
+      None => ()
+    }
+  }
+}
+
+///|
 /// Return whether node `id` is a live (non-disposed) owner.
 pub fn Topology::is_live_owner(self : Topology, id : Int32) -> Bool {
-  is_node(id) && !self.nodes[id].disposed
+  is_node(id) && id < self.nodes.length() && !self.nodes[id].disposed
 }
 
 ///|
@@ -364,7 +384,7 @@ pub fn Topology::on_cleanup(self : Topology, f : () -> Unit) -> Bool {
     f()
     return false
   }
-  if !is_node(self.owner) {
+  if !self.is_live_owner(self.owner) {
     return false
   }
   self.nodes[self.owner].push_cleanup(f)

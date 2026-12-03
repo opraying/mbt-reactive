@@ -27,7 +27,7 @@ pkgs() {
     [[ -f "$f" ]] || continue
     p="${f%%/*}"
     case "$p" in
-      examples | tests | internal) continue ;;
+      examples | bench | tests | internal) continue ;;
     esac
     echo "$p"
   done

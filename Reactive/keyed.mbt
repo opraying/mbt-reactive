@@ -98,7 +98,7 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
     }
     entry.owner.dispose()
   }
-  let (driver_owner, _) = self.root(() => {
+  self.with_owner(driver_owner => {
     self.on_cleanup(() => {
       let rows = rows_ref.val
       rows_ref.val = []
@@ -121,28 +121,28 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
               }
             }
             let prev_rows = rows_ref.val
-            let old_map : Map[K, KeyedEntry[T, K, Row]] = Map([])
-            let old_pos : Map[K, Int32] = Map([])
-            for i in 0..<prev_rows.length() {
-              let r = prev_rows[i]
-              if seen.contains(r.key) {
-                old_map[r.key] = r
-                old_pos[r.key] = i
-              } else {
-                tear_down_row(r)
-              }
-            }
             let n = dedup.length()
             let from = Array::make(n, -1)
             let mut kept_count = 0
-            if old_map.length() > 0 {
-              for idx in 0..<n {
-                match old_pos.get(dedup[idx].0) {
-                  Some(pi) => {
-                    from[idx] = pi
-                    kept_count += 1
+            if !prev_rows.is_empty() {
+              let old_pos : Map[K, Int32] = Map([])
+              for i in 0..<prev_rows.length() {
+                let r = prev_rows[i]
+                if seen.contains(r.key) {
+                  old_pos[r.key] = i
+                } else {
+                  tear_down_row(r)
+                }
+              }
+              if !old_pos.is_empty() {
+                for idx in 0..<n {
+                  match old_pos.get(dedup[idx].0) {
+                    Some(pi) => {
+                      from[idx] = pi
+                      kept_count += 1
+                    }
+                    None => ()
                   }
-                  None => ()
                 }
               }
             }
@@ -155,39 +155,38 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
             let out_rows : Array[Row] = Array(capacity=n)
             for idx in 0..<n {
               let (k, it) = dedup[idx]
-              match old_map.get(k) {
-                Some(existing) => {
-                  ignore(existing.item.set(it))
-                  ignore(existing.index.set(idx))
-                  next_entries.push(existing)
-                  out_rows.push(existing.row)
-                }
-                None => {
-                  let make_row = () => {
-                    self.root(() => {
-                      let item_sig = self.signal(it)
-                      let index_sig = self.signal(idx)
-                      let r = mount_row(
-                        item_sig.read_only(),
-                        index_sig.read_only(),
-                      )
-                      (item_sig, index_sig, r)
-                    })
-                  }
-                  let (row_owner, (item_sig, index_sig, row)) = match
-                    parent_owner {
-                    Some(po) => self.run_with_owner(po, make_row)
-                    None => make_row()
-                  }
-                  next_entries.push({
-                    key: k,
-                    owner: row_owner,
-                    item: item_sig,
-                    index: index_sig,
-                    row,
+              let prev_idx = from[idx]
+              if prev_idx >= 0 {
+                let existing = prev_rows[prev_idx]
+                ignore(existing.item.set(it))
+                ignore(existing.index.set(idx))
+                next_entries.push(existing)
+                out_rows.push(existing.row)
+              } else {
+                let make_row = () => {
+                  self.root(() => {
+                    let item_sig = self.signal(it)
+                    let index_sig = self.signal(idx)
+                    let r = mount_row(
+                      item_sig.read_only(),
+                      index_sig.read_only(),
+                    )
+                    (item_sig, index_sig, r)
                   })
-                  out_rows.push(row)
                 }
+                let (row_owner, (item_sig, index_sig, row)) = match
+                  parent_owner {
+                  Some(po) => self.run_with_owner(po, make_row)
+                  None => make_row()
+                }
+                next_entries.push({
+                  key: k,
+                  owner: row_owner,
+                  item: item_sig,
+                  index: index_sig,
+                  row,
+                })
+                out_rows.push(row)
               }
             }
             rows_ref.val = next_entries
@@ -196,9 +195,6 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
         })
       }),
     )
+    driver_owner
   })
-  if self.has_owner() {
-    self.on_cleanup(() => driver_owner.dispose())
-  }
-  driver_owner
 }

@@ -70,8 +70,8 @@ fn Node::has_confirmed_plain_source(
         return true
       }
       match self.src_seen {
-        Some(seen) => seen.contains(id)
-        None => {
+        Some(seen) if !seen.is_empty() => seen.contains(id)
+        _ => {
           for i in 0..<(cursor - 1) {
             if self.src_id[i] == id {
               return true
@@ -86,8 +86,8 @@ fn Node::has_confirmed_plain_source(
         return true
       }
       match self.src_seen {
-        Some(seen) => seen.contains(id)
-        None => {
+        Some(seen) if !seen.is_empty() => seen.contains(id)
+        _ => {
           for i in 0..<(cursor - 1) {
             if self.src_id[i] == id && sp[i] is None {
               return true
@@ -106,24 +106,31 @@ fn Node::record_confirmed_plain_source(
   id : Int32,
   new_cursor : Int32,
 ) -> Unit {
-  match self.src_seen {
-    Some(seen) => seen[id] = ()
+  let seen = match self.src_seen {
+    Some(seen) =>
+      if !seen.is_empty() {
+        seen[id] = ()
+        return
+      } else {
+        seen
+      }
     None => {
       let seen : Map[Int32, Unit] = Map([])
-      match self.src_proj {
-        None =>
-          for i in 0..<new_cursor {
-            seen[self.src_id[i]] = ()
-          }
-        Some(sp) =>
-          for i in 0..<new_cursor {
-            if sp[i] is None {
-              seen[self.src_id[i]] = ()
-            }
-          }
-      }
       self.src_seen = Some(seen)
+      seen
     }
+  }
+  match self.src_proj {
+    None =>
+      for i in 0..<new_cursor {
+        seen[self.src_id[i]] = ()
+      }
+    Some(sp) =>
+      for i in 0..<new_cursor {
+        if sp[i] is None {
+          seen[self.src_id[i]] = ()
+        }
+      }
   }
 }
 
@@ -144,7 +151,7 @@ fn Topology::track(self : Topology, id : Int32) -> Unit {
     if is_plain {
       let next_cursor = cursor + 1
       ln.track_cursor = next_cursor
-      if next_cursor > 16 || ln.src_seen is Some(_) {
+      if next_cursor > 16 {
         ln.record_confirmed_plain_source(id, next_cursor)
       }
       self.stats_edge_reuses = sat_inc(self.stats_edge_reuses)
@@ -166,7 +173,7 @@ fn Topology::track(self : Topology, id : Int32) -> Unit {
           self.swap_src_slots(l, cursor, k)
           let next_cursor = cursor + 1
           ln.track_cursor = next_cursor
-          if next_cursor > 16 || ln.src_seen is Some(_) {
+          if next_cursor > 16 {
             ln.record_confirmed_plain_source(id, next_cursor)
           }
           self.stats_edge_reuses = sat_inc(self.stats_edge_reuses)
@@ -194,7 +201,7 @@ fn Topology::track(self : Topology, id : Int32) -> Unit {
   }
   let next_cursor = cursor + 1
   ln.track_cursor = next_cursor
-  if next_cursor > 16 || ln.src_seen is Some(_) {
+  if next_cursor > 16 {
     ln.record_confirmed_plain_source(id, next_cursor)
   }
   self.stats_edge_allocs = sat_inc(self.stats_edge_allocs)
@@ -262,7 +269,10 @@ fn Topology::truncate_sources(
     let src = n.src_id.unsafe_pop()
     let slot = n.src_slot.unsafe_pop()
     match n.src_proj {
-      Some(sp) => ignore(sp.unsafe_pop())
+      Some(sp) => {
+        sp[sp.length() - 1] = None
+        ignore(sp.unsafe_pop())
+      }
       None => ()
     }
     let s = self.nodes[src]
@@ -272,7 +282,13 @@ fn Topology::truncate_sources(
     let last = s.obs_id.unsafe_pop()
     let last_back = s.obs_slot.unsafe_pop()
     let last_proj = match s.obs_proj {
-      Some(op) => op.unsafe_pop()
+      Some(op) => {
+        let last_idx = op.length() - 1
+        let p = op[last_idx]
+        op[last_idx] = None
+        ignore(op.unsafe_pop())
+        p
+      }
       None => None
     }
     if slot < s.obs_id.length() {
@@ -283,6 +299,9 @@ fn Topology::truncate_sources(
         None => ()
       }
       self.nodes[last].src_slot[last_back] = slot
+    }
+    if s.obs_id.is_empty() {
+      s.obs_proj = None
     }
   }
   if keep_len == 0 {
@@ -304,7 +323,10 @@ fn Topology::unlink_observers(self : Topology, id : Int32) -> Unit {
     let o = n.obs_id.unsafe_pop()
     let mut slot = n.obs_slot.unsafe_pop()
     match n.obs_proj {
-      Some(op) => ignore(op.unsafe_pop())
+      Some(op) => {
+        op[op.length() - 1] = None
+        ignore(op.unsafe_pop())
+      }
       None => ()
     }
     let on = self.nodes[o]
@@ -334,7 +356,13 @@ fn Topology::unlink_observers(self : Topology, id : Int32) -> Unit {
     let last = on.src_id.unsafe_pop()
     let last_back = on.src_slot.unsafe_pop()
     let last_proj = match on.src_proj {
-      Some(sp) => sp.unsafe_pop()
+      Some(sp) => {
+        let last_idx = sp.length() - 1
+        let p = sp[last_idx]
+        sp[last_idx] = None
+        ignore(sp.unsafe_pop())
+        p
+      }
       None => None
     }
     if slot < on.src_id.length() {
@@ -345,6 +373,9 @@ fn Topology::unlink_observers(self : Topology, id : Int32) -> Unit {
         None => ()
       }
       self.nodes[last].obs_slot[last_back] = slot
+    }
+    if on.src_id.is_empty() {
+      on.src_proj = None
     }
     if !on.running {
       on.track_cursor = on.src_id.length()

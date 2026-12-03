@@ -138,7 +138,10 @@ fn Topology::run_render_effects(
     }
     if self.nodes[e].kind == UserEffect {
       deferred_user.push(pair)
-    } else if self.count_run() {
+    } else {
+      if !self.count_run() {
+        break
+      }
       self.run_top(e)
     }
   }
@@ -176,6 +179,9 @@ fn Topology::run_top(self : Topology, id : Int32) -> Unit {
   }
   let buf = self.ancestors_buf
   let base = buf.length()
+  defer (while buf.length() > base {
+    ignore(buf.unsafe_pop())
+  })
   buf.push(id)
   let mut at = owner
   while is_node(at) {
@@ -201,17 +207,11 @@ fn Topology::run_top(self : Topology, id : Int32) -> Unit {
           }
         }
         if self.nodes[id].disposed {
-          while buf.length() > base {
-            ignore(buf.unsafe_pop())
-          }
           return
         }
         if p.parked {
           if self.nodes[id].state != CLEAN {
             defer_to_parking(p, id, self.nodes[id].generation)
-          }
-          while buf.length() > base {
-            ignore(buf.unsafe_pop())
           }
           return
         }
@@ -226,12 +226,11 @@ fn Topology::run_top(self : Topology, id : Int32) -> Unit {
     } else if n.state == PENDING {
       let updates = self.updates
       self.updates = None
+      defer {
+        self.updates = updates
+      }
       self.run_updates(false, () => self.look_upstream(a, buf[base]))
-      self.updates = updates
     }
-  }
-  while buf.length() > base {
-    ignore(buf.unsafe_pop())
   }
 }
 
@@ -287,7 +286,10 @@ fn Topology::clean_node_for_rerun(self : Topology, id : Int32) -> Unit {
   let n = self.nodes[id]
   n.running = true
   n.track_cursor = 0
-  n.src_seen = None
+  match n.src_seen {
+    Some(seen) => seen.clear()
+    None => ()
+  }
   self.drop_own_context(id)
   match self.nodes[id].owned {
     Some(owned) =>
@@ -336,15 +338,23 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
     return
   }
   self.stats_evaluations = sat_inc(self.stats_evaluations)
-  let listener = self.listener
-  self.listener = id
-  let saved = self.enter_owner(id)
-  let result = run()
-  self.listener = listener
-  self.leave_owner(saved)
+  let result = {
+    let listener = self.listener
+    self.listener = id
+    let saved = self.enter_owner(id)
+    defer {
+      self.listener = listener
+      self.leave_owner(saved)
+      let n = self.nodes[id]
+      n.running = false
+      match n.src_seen {
+        Some(seen) => seen.clear()
+        None => ()
+      }
+    }
+    run()
+  }
   let n = self.nodes[id]
-  n.running = false
-  n.src_seen = None
   if !n.disposed {
     self.truncate_sources(id, n.track_cursor)
   }
@@ -461,12 +471,16 @@ pub fn Topology::ensure_memo(
     } else {
       let updates = self.updates
       self.updates = None
-      self.run_updates(false, () => {
-        while self.nodes[id].state == PENDING && !self.nodes[id].disposed {
-          self.look_upstream(id, NONE)
+      {
+        defer {
+          self.updates = updates
         }
-      })
-      self.updates = updates
+        self.run_updates(false, () => {
+          while self.nodes[id].state == PENDING && !self.nodes[id].disposed {
+            self.look_upstream(id, NONE)
+          }
+        })
+      }
       if self.nodes[id].state == STALE && !self.nodes[id].disposed {
         self.run_updates(false, () => self.update_computation(id))
       } else if !self.nodes[id].disposed && self.nodes[id].state == CLEAN {
@@ -556,6 +570,7 @@ pub fn Topology::dispose(self : Topology, id : Int32) -> Unit {
   if !is_node(id) || self.nodes[id].disposed {
     return
   }
+  self.nodes[id].disposed = true
   self.stats_disposals = sat_inc(self.stats_disposals)
   self.detach_from_owner(id)
   if self.owner == id {
@@ -566,7 +581,6 @@ pub fn Topology::dispose(self : Topology, id : Int32) -> Unit {
   self.unlink_observers(id)
   self.clear_parking(id)
   let n = self.nodes[id]
-  n.disposed = true
   n.state = CLEAN
   if n.handle {
     self.drop_run(id)
@@ -662,7 +676,12 @@ pub fn[R] Topology::with_owner(
   owner : Int32,
   f : () -> R raise?,
 ) -> R raise? {
-  let saved = self.enter_owner(owner)
+  let effective = if is_node(owner) && !self.is_live_owner(owner) {
+    DISPOSED
+  } else {
+    owner
+  }
+  let saved = self.enter_owner(effective)
   let listener = self.set_listener(NONE)
   defer {
     self.leave_owner(saved)

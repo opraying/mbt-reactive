@@ -241,3 +241,83 @@ test "lazy list map/filter, tree_of_list, allocation effect, and R1 recursive sw
   ignore(fib.sweep_unobserved())
   scope.dispose()
 }
+
+///|
+test "MemoTable::named evicts unobserved root and namespaced entries under sweep and max_entries" {
+  let g = @Reactive.Graph::new()
+  let scope = @ReactiveIncr.Scope::new(g)
+  let base_slots = g.topology().slots().0
+  let tbl = @ReactiveIncr.MemoTable::new(
+    scope,
+    (x : Int32) => x * 3,
+    max_entries=16,
+  )
+  for i in 0..<50 {
+    let a = tbl.named(@ReactiveIncr.name_of_int(i), i)
+    assert_eq(a.force(), i * 3)
+  }
+  assert_true(tbl.len() <= 17)
+  scope.ns(@ReactiveIncr.name_of_string("sub"), () => {
+    for i in 0..<50 {
+      let a = tbl.named(@ReactiveIncr.name_of_int(i), i + 100)
+      assert_eq(a.force(), (i + 100) * 3)
+    }
+  })
+  assert_true(tbl.len() <= 17)
+
+  // Keep one nominal entry actively observed while sweeping the rest.
+  let pinned_name = @ReactiveIncr.name_of_string("pinned")
+  let pinned_art = tbl.named(pinned_name, 7)
+  let observed = Ref(0)
+  let (obs_owner, _) = g.root(() => {
+    ignore(g.render_effect(() => observed.val = pinned_art.force()))
+  })
+  assert_eq(observed.val, 21)
+  let extra_root = tbl.named(@ReactiveIncr.name_of_string("ephemeral"), 10)
+  assert_eq(extra_root.force(), 30)
+  scope.ns(@ReactiveIncr.name_of_string("sub2"), () => {
+    let extra_ns = tbl.named(@ReactiveIncr.name_of_string("ephemeral_ns"), 20)
+    assert_eq(extra_ns.force(), 60)
+  })
+  let evicted1 = tbl.sweep_unobserved()
+  assert_true(evicted1 >= 2)
+  assert_eq(tbl.len(), 1)
+  // Updating the still-observed nominal entry continues to propagate.
+  ignore(tbl.named(pinned_name, 9))
+  assert_eq(observed.val, 27)
+
+  // Disposing the observer allows the final nominal entry to evict too.
+  obs_owner.dispose()
+  let evicted2 = tbl.sweep_unobserved()
+  assert_eq(evicted2, 1)
+  assert_eq(tbl.len(), 0)
+  assert_eq(g.topology().slots().0, base_slots)
+  scope.dispose()
+}
+
+///|
+test "repeated child Scope::dispose detaches from parent without cleanup accumulation" {
+  let g = @Reactive.Graph::new()
+  let (parent, _) = g.root(() => ())
+  let baseline_slots = g.topology().slots().0
+  for i in 0..<200 {
+    let child = g.run_with_owner(parent, () => @ReactiveIncr.Scope::new(g))
+    let c = child.cell(i)
+    let t = child.thunk(() => c.force() * 2)
+    assert_eq(t.force(), i * 2)
+    child.dispose()
+    assert_true(child.is_disposed())
+    assert_eq(g.topology().slots().0, baseline_slots)
+  }
+
+  // A still-live child scope must still dispose automatically with its parent.
+  let live_child = g.run_with_owner(parent, () => @ReactiveIncr.Scope::new(g))
+  let cell = live_child.cell(42)
+  assert_eq(cell.force(), 42)
+  let disposals_before = g.stats().disposals
+  parent.dispose()
+  assert_true(live_child.is_disposed())
+  assert_eq(g.topology().slots().0, 0)
+  // Only parent, live_child.owner, and cell should be disposed (no 200 stale cleanups).
+  assert_eq(g.stats().disposals - disposals_before, 3L)
+}

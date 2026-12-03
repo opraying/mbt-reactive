@@ -5,8 +5,8 @@ suberror TestBoom {
 }
 
 ///|
-test "version returns 0.1.0" {
-  assert_eq(@Reactive.version(), "0.1.0")
+test "version returns 0.1.1" {
+  assert_eq(@Reactive.version(), "0.1.1")
 }
 
 ///|
@@ -462,4 +462,40 @@ test "R1: owned detach, zombie child, wave-2 user effect order, and deep chain" 
   assert_eq(tip.get(), 2001)
   ignore(root_sig.set(10))
   assert_eq(tip.get(), 2010)
+}
+
+///|
+test "disposed owner with_owner + provide guard and owned signal listener release" {
+  let g = @Reactive.Graph::new()
+  let key : @Reactive.ContextKey[String] = @Reactive.ContextKey::new(
+    default="fallback",
+  )
+  let (owner, _) = g.root(() => {
+    assert_true(g.provide(key, "live"))
+    assert_eq(g.use_context(key), Some("live"))
+  })
+  owner.dispose()
+  let ok_topo = g
+    .topology()
+    .with_owner(owner.id(), () => g.provide(key, "leaked"))
+  assert_false(ok_topo)
+  assert_true(g.topology().context_of(owner.id()) is None)
+  let ok_run = g.run_with_owner(owner, () => g.provide(key, "leaked2"))
+  assert_false(ok_run)
+  assert_eq(g.use_context(key), Some("fallback"))
+
+  // Owned signal clears imperative subscribers on owner disposal and on unsubscribe.
+  let seen : Array[Int32] = []
+  let (sig_owner, sig) = g.root(() => g.signal(0))
+  let cancel1 = sig.subscribe(v => seen.push(v))
+  let cancel2 = sig.subscribe(v => seen.push(v * 10))
+  ignore(sig.set(2))
+  assert_eq(seen, [2, 20])
+  cancel1()
+  ignore(sig.set(3))
+  assert_eq(seen, [2, 20, 30])
+  sig_owner.dispose()
+  assert_false(sig.try_set(4))
+  cancel2()
+  assert_eq(seen, [2, 20, 30])
 }

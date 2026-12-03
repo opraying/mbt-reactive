@@ -81,10 +81,11 @@ pub fn[T] Signal::try_get(self : Signal[T]) -> T? {
 ///|
 /// Read and track the signal value. Aborts if its owner was disposed.
 pub fn[T] Signal::get(self : Signal[T]) -> T {
-  match self.try_get() {
-    Some(v) => v
-    None => abort("signal read after its owner was disposed")
+  if !self.is_live() {
+    abort("signal read after its owner was disposed")
   }
+  self.graph.topo.read(self.id)
+  self.value
 }
 
 ///|
@@ -153,11 +154,20 @@ pub fn[T, U] Signal::select_with(
   if !self.is_live() {
     abort("signal read after its owner was disposed")
   }
-  let g = self.graph
-  let projected = g.untrack(() => project(self.value))
-  if g.topo.listener() >= 0 {
-    g.topo.track_projected(self.id, () => {
-      !same(g.untrack(() => project(self.value)), projected)
+  let topo = self.graph.topo
+  let projected = {
+    let prev = topo.set_listener(@ReactiveTopology.NONE)
+    defer ignore(topo.set_listener(prev))
+    project(self.value)
+  }
+  if topo.listener() >= 0 {
+    topo.track_projected(self.id, () => {
+      let next = {
+        let prev = topo.set_listener(@ReactiveTopology.NONE)
+        defer ignore(topo.set_listener(prev))
+        project(self.value)
+      }
+      !same(next, projected)
     })
   }
   projected
@@ -170,23 +180,26 @@ pub fn[T] Signal::subscribe(
   self : Signal[T],
   on_change : (T) -> Unit,
 ) -> () -> Unit {
+  if !self.is_live() {
+    return () => ()
+  }
   let sid = alloc_sub_id()
   match self.listeners {
     Some(list) => list.push((sid, on_change))
-    None => self.listeners = Some([(sid, on_change)])
+    None => {
+      self.listeners = Some([(sid, on_change)])
+      self.graph.topo.set_on_release(self.id, Some(() => self.listeners = None))
+    }
   }
   () => {
     match self.listeners {
       Some(list) => {
-        let kept : Array[(Int32, (T) -> Unit)] = []
-        for entry in list {
-          if entry.0 != sid {
-            kept.push(entry)
+        list.retain(e => e.0 != sid)
+        if list.is_empty() {
+          self.listeners = None
+          if self.is_live() {
+            self.graph.topo.set_on_release(self.id, None)
           }
-        }
-        list.clear()
-        for entry in kept {
-          list.push(entry)
         }
       }
       None => ()
@@ -342,12 +355,23 @@ pub fn[T, U] Memo::select_with(
     Some(v) => v
     None => abort("memo read before it produced a value")
   }
-  let g = self.graph
-  let projected = g.untrack(() => project(v))
-  if live && g.topo.listener() >= 0 {
-    g.topo.track_projected(self.id, () => {
+  let topo = self.graph.topo
+  let projected = {
+    let prev = topo.set_listener(@ReactiveTopology.NONE)
+    defer ignore(topo.set_listener(prev))
+    project(v)
+  }
+  if live && topo.listener() >= 0 {
+    topo.track_projected(self.id, () => {
       match self.value {
-        Some(cur) => !same(g.untrack(() => project(cur)), projected)
+        Some(cur) => {
+          let next = {
+            let prev = topo.set_listener(@ReactiveTopology.NONE)
+            defer ignore(topo.set_listener(prev))
+            project(cur)
+          }
+          !same(next, projected)
+        }
         None => true
       }
     })
@@ -443,13 +467,21 @@ pub fn[T, U] ReadSignal::select_with(
       if live {
         ignore(self.graph.topo.ensure_memo(nid, false))
       }
-      let cur = self.graph.untrack(self.peek_fn)
-      let projected = self.graph.untrack(() => project(cur))
-      if live && self.graph.topo.listener() >= 0 {
-        let g = self.graph
+      let topo = self.graph.topo
+      let projected = {
+        let prev = topo.set_listener(@ReactiveTopology.NONE)
+        defer ignore(topo.set_listener(prev))
+        project((self.peek_fn)())
+      }
+      if live && topo.listener() >= 0 {
         let peek_fn = self.peek_fn
-        g.topo.track_projected(nid, () => {
-          !same(g.untrack(() => project(peek_fn())), projected)
+        topo.track_projected(nid, () => {
+          let next = {
+            let prev = topo.set_listener(@ReactiveTopology.NONE)
+            defer ignore(topo.set_listener(prev))
+            project(peek_fn())
+          }
+          !same(next, projected)
         })
       }
       projected

@@ -165,3 +165,109 @@ test "Graph::set_schedule_hook fires once per batch of signal writes" {
   ignore(a.set(5))
   assert_eq(ticks.val, 2)
 }
+
+///|
+test "PathStore::commit with deep leaf observer skips unwatched siblings and bumps ancestor versions" {
+  let g = @Reactive.Graph::new()
+  let store = @Reactive.PathStore::new(g)
+  let make_state = (leaf_val : Int32, sibling_val : Int32) => {
+    @Reactive.PathVal::object([
+      (
+        "a",
+        @Reactive.PathVal::object([
+          (
+            "b",
+            @Reactive.PathVal::object([
+              ("c", @Reactive.PathVal::object([("leaf", Int(leaf_val))])),
+              ("other", Int(sibling_val)),
+            ]),
+          ),
+        ]),
+      ),
+    ])
+  }
+  let state = Ref(make_state(1, 100))
+  let leaf_runs = Ref(0)
+  let (owner, _) = g.root(() => {
+    ignore(
+      g.render_effect(() => {
+        store.track([Field("a"), Field("b"), Field("c"), Field("leaf")])
+        leaf_runs.val += 1
+      }),
+    )
+  })
+  assert_eq(leaf_runs.val, 1)
+  let node_a = store.find([Field("a")]).unwrap()
+  let node_b = store.find([Field("a"), Field("b")]).unwrap()
+  let node_c = store.find([Field("a"), Field("b"), Field("c")]).unwrap()
+  let node_leaf = store
+    .find([Field("a"), Field("b"), Field("c"), Field("leaf")])
+    .unwrap()
+  assert_eq(g.topology().observer_count(node_a.signal_id()), 0)
+  assert_eq(g.topology().observer_count(node_b.signal_id()), 0)
+  assert_eq(g.topology().observer_count(node_c.signal_id()), 0)
+  assert_eq(g.topology().observer_count(node_leaf.signal_id()), 1)
+
+  // Mutating an unwatched sibling must not wake the deep leaf or bump versions.
+  let next1 = make_state(1, 200)
+  store.commit(state.val, next1)
+  state.val = next1
+  assert_eq(leaf_runs.val, 1)
+  assert_eq(store.root().version(), 0)
+  assert_eq(node_a.version(), 0)
+  assert_eq(node_b.version(), 0)
+  assert_eq(node_c.version(), 0)
+  assert_eq(node_leaf.version(), 0)
+
+  // Mutating the deep leaf wakes the leaf observer and bumps ancestor versions.
+  let next2 = make_state(2, 200)
+  store.commit(state.val, next2)
+  state.val = next2
+  assert_eq(leaf_runs.val, 2)
+  assert_eq(node_leaf.version(), 1)
+  assert_eq(node_c.version(), 1)
+  assert_eq(node_b.version(), 1)
+  assert_eq(node_a.version(), 1)
+  assert_eq(store.root().version(), 1)
+
+  owner.dispose()
+  store.dispose()
+}
+
+///|
+test "reconcile_keyed child driver detaches from parent on dispose and cascades on parent dispose" {
+  let g = @Reactive.Graph::new()
+  let items : @Reactive.Signal[Array[Int32]] = g.signal([1, 2])
+  let unmounts = Ref(0)
+  let (parent, _) = g.root(() => ())
+  let baseline_slots = g.topology().slots().0
+  for _ in 0..<50 {
+    let driver = g.run_with_owner(parent, () => {
+      g.reconcile_keyed(
+        () => items.get()[:],
+        key=x => x,
+        mount_row=(item_sig, _) => item_sig.peek(),
+        reconcile_rows=(_, _) => (),
+        unmount_row=_ => unmounts.val += 1,
+      )
+    })
+    driver.dispose()
+    assert_eq(g.topology().slots().0, baseline_slots)
+  }
+  assert_eq(unmounts.val, 100)
+
+  // Live child driver still disposes when parent disposes.
+  let live_driver = g.run_with_owner(parent, () => {
+    g.reconcile_keyed(
+      () => items.get()[:],
+      key=x => x,
+      mount_row=(item_sig, _) => item_sig.peek(),
+      reconcile_rows=(_, _) => (),
+      unmount_row=_ => unmounts.val += 1,
+    )
+  })
+  assert_true(live_driver.is_live())
+  parent.dispose()
+  assert_false(live_driver.is_live())
+  assert_eq(unmounts.val, 102)
+}

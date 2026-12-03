@@ -207,12 +207,23 @@ fn PathNode::diff_children_unchecked(
       Some(step) => {
         let ov = path_child_val(old, step)
         let nv = path_child_val(now, step)
-        if !path_val_same_opt(ov, nv) {
-          any_changed = true
-          c.notify()
-          if c.child_count() > 0 {
-            ignore(c.diff_children_unchecked(ov, nv))
-          }
+        match (ov, nv) {
+          (None, None) => ()
+          (Some(x), Some(y)) if physical_equal(x, y) => ()
+          _ =>
+            if self.graph.topo.observer_count(c.signal_id) == 0 &&
+              c.child_count() > 0 {
+              if c.diff_children_unchecked(ov, nv) {
+                any_changed = true
+                c.version += 1
+              }
+            } else if !path_val_same_opt(ov, nv) {
+              any_changed = true
+              c.notify()
+              if c.child_count() > 0 {
+                ignore(c.diff_children_unchecked(ov, nv))
+              }
+            }
         }
       }
     }

@@ -31,9 +31,29 @@ echo "==> 7. consumer SDK tarball & standalone check"
 VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' moon.mod | head -1)"
 baseline="${API_BASELINE_DIR:-}"
 if [[ -z "${baseline}" ]]; then
-  cand="$(cd ../.. && pwd)/mbt-platforms/api-baselines/reactive/${VERSION}"
-  if [[ -d "${cand}" ]]; then
-    baseline="${cand}"
+  baselines_root=""
+  common_dir="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+  common_parent=""
+  if [[ -n "${common_dir}" ]]; then
+    common_parent="$(cd "${common_dir}/../../.." 2>/dev/null && pwd || true)"
+  fi
+  for root_cand in \
+    "$(cd ../.. && pwd)/mbt-platforms/api-baselines/reactive" \
+    "${common_parent:+${common_parent}/mbt-platforms/api-baselines/reactive}"; do
+    if [[ -n "${root_cand}" && -d "${root_cand}" ]]; then
+      baselines_root="${root_cand}"
+      break
+    fi
+  done
+  if [[ -n "${baselines_root}" ]]; then
+    if [[ -d "${baselines_root}/${VERSION}" ]]; then
+      baseline="${baselines_root}/${VERSION}"
+    else
+      prior="$(find "${baselines_root}" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true)"
+      if [[ -n "${prior}" && -d "${baselines_root}/${prior}" ]]; then
+        baseline="${baselines_root}/${prior}"
+      fi
+    fi
   fi
 fi
 if [[ -n "${baseline}" && -d "${baseline}" ]]; then

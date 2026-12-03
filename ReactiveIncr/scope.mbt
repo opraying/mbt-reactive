@@ -27,19 +27,18 @@ pub struct Scope {
 /// Create a new `Scope` bound to `graph`. When `graph` has an active owner,
 /// disposing that owner automatically disposes this scope.
 pub fn Scope::new(graph : @Reactive.Graph, naive~ : Bool = false) -> Scope {
-  let (owner, _) = graph.root(() => ())
-  let scope : Scope = {
-    graph,
-    owner,
-    naive,
-    path: Unit,
-    disposed: false,
-    releases: [],
-  }
-  if graph.has_owner() {
-    graph.on_cleanup(() => scope.dispose())
-  }
-  scope
+  graph.with_owner(owner => {
+    let scope : Scope = {
+      graph,
+      owner,
+      naive,
+      path: Unit,
+      disposed: false,
+      releases: [],
+    }
+    graph.on_cleanup(() => scope.release_tables())
+    scope
+  })
 }
 
 ///|
@@ -86,9 +85,7 @@ fn Scope::check_live(self : Scope) -> Unit {
 }
 
 ///|
-/// Release all memo tables, cell tables, and reactive graph nodes owned by this
-/// scope, recycling their arena slots immediately. Idempotent.
-pub fn Scope::dispose(self : Scope) -> Unit {
+fn Scope::release_tables(self : Scope) -> Unit {
   if !self.disposed {
     self.disposed = true
     let releases = self.releases
@@ -96,6 +93,15 @@ pub fn Scope::dispose(self : Scope) -> Unit {
     for r in releases {
       r()
     }
+  }
+}
+
+///|
+/// Release all memo tables, cell tables, and reactive graph nodes owned by this
+/// scope, recycling their arena slots immediately. Idempotent.
+pub fn Scope::dispose(self : Scope) -> Unit {
+  if !self.disposed {
+    self.release_tables()
     self.owner.dispose()
   }
 }
@@ -124,9 +130,10 @@ pub fn[T] Scope::ns(
 fn[T] Scope::with_path(self : Scope, path : Name, body : () -> T) -> T {
   let prev = self.path
   self.path = path
-  let res = body()
-  self.path = prev
-  res
+  defer {
+    self.path = prev
+  }
+  body()
 }
 
 ///|
@@ -346,7 +353,7 @@ pub fn[A, T] MemoTable::sweep_unobserved(self : MemoTable[A, T]) -> Int32 {
       Some(nid) if !topo.is_running(nid) &&
         topo.has_run(nid) &&
         topo.observer_count(nid) == 0 &&
-        topo.observer_count(entry.arg_sig.id()) == 0 => dead_root.push(name)
+        topo.observer_count(entry.arg_sig.id()) == 1 => dead_root.push(name)
       _ => ()
     }
   }
@@ -370,7 +377,7 @@ pub fn[A, T] MemoTable::sweep_unobserved(self : MemoTable[A, T]) -> Int32 {
       Some(nid) if !topo.is_running(nid) &&
         topo.has_run(nid) &&
         topo.observer_count(nid) == 0 &&
-        topo.observer_count(entry.arg_sig.id()) == 0 => dead_ns.push(key)
+        topo.observer_count(entry.arg_sig.id()) == 1 => dead_ns.push(key)
       _ => ()
     }
   }

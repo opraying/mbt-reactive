@@ -157,12 +157,23 @@ pub fn[T, U] LazyMemo::select_with(
     Some(v) => v
     None => abort("lazy memo read before it produced a value")
   }
-  let g = self.graph
-  let projected = g.untrack(() => project(v))
-  if live && g.topo.listener() >= 0 {
-    g.topo.track_projected(self.id, () => {
+  let topo = self.graph.topo
+  let projected = {
+    let prev = topo.set_listener(@ReactiveTopology.NONE)
+    defer ignore(topo.set_listener(prev))
+    project(v)
+  }
+  if live && topo.listener() >= 0 {
+    topo.track_projected(self.id, () => {
       match self.value {
-        Some(cur) => !same(g.untrack(() => project(cur)), projected)
+        Some(cur) => {
+          let next = {
+            let prev = topo.set_listener(@ReactiveTopology.NONE)
+            defer ignore(topo.set_listener(prev))
+            project(cur)
+          }
+          !same(next, projected)
+        }
         None => true
       }
     })

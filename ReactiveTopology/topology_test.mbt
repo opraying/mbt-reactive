@@ -189,3 +189,72 @@ test "with_owned_scope disposes child scopes when parent disposes" {
   t.dispose_owner(parent)
   assert_true(cleaned.val)
 }
+
+///|
+test "disposed owner with_owner and provide_frame never leak frames" {
+  let t = @ReactiveTopology.Topology::new()
+  let (owner, _) = t.with_root(() => ())
+  t.dispose_owner(owner)
+  let released = Ref(0)
+  let cleanup_ran = Ref(0)
+  let slots_before = t.slots().0
+  let ok1 = t.with_owner(owner, () => {
+    let provided = t.provide_frame(7, 100, () => released.val += 1)
+    let attached = t.on_cleanup(() => cleanup_ran.val += 1)
+    assert_false(attached)
+    ignore(t.owned_signal_node())
+    provided
+  })
+  assert_false(ok1)
+  assert_eq(released.val, 1)
+  assert_eq(cleanup_ran.val, 1)
+  assert_eq(t.slots().0, slots_before)
+  assert_true(t.context_of(owner) is None)
+
+  let prev = t.set_owner(owner)
+  let ok2 = t.provide_frame(7, 101, () => released.val += 1)
+  ignore(t.set_owner(prev))
+  assert_false(ok2)
+  assert_eq(released.val, 2)
+  assert_true(t.context_of(owner) is None)
+}
+
+///|
+test "src_seen map reuses across reruns with >16 sources" {
+  let t = @ReactiveTopology.Topology::new()
+  let sigs = Array::makei(24, _ => t.signal_node())
+  let vals = Array::makei(24, i => i)
+  let wide = Ref(true)
+  let sum = Ref(0)
+  let (root, _) = t.with_root(() => {
+    ignore(
+      t.effect_node(@ReactiveTopology.Effect, () => {
+        let count = if wide.val { 24 } else { 4 }
+        let mut acc = 0
+        for i in 0..<count {
+          t.read(sigs[i])
+          t.read(sigs[i])
+          acc += vals[i]
+        }
+        sum.val = acc
+        Same
+      }),
+    )
+  })
+  assert_eq(sum.val, 24 * 23 / 2)
+  vals[20] = 100
+  t.notify(sigs[20])
+  assert_eq(sum.val, 24 * 23 / 2 + 80)
+  wide.val = false
+  vals[0] = 10
+  t.notify(sigs[0])
+  assert_eq(sum.val, 16)
+  wide.val = true
+  vals[1] = 11
+  t.notify(sigs[1])
+  assert_eq(sum.val, 24 * 23 / 2 + 80 + 10 + 10)
+  t.dispose_owner(root)
+  for s in sigs {
+    t.drop_handle(s)
+  }
+}
