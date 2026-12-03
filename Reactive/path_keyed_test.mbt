@@ -271,3 +271,22 @@ test "reconcile_keyed child driver detaches from parent on dispose and cascades 
   assert_false(live_driver.is_live())
   assert_eq(unmounts.val, 102)
 }
+
+///|
+test "PathStore::prune recurses through Len child nodes" {
+  let g = @Reactive.Graph::new()
+  let base_slots = g.topology().slots().0
+  let store = @Reactive.PathStore::new(g)
+  let (owner, _) = g.root(() => {
+    ignore(
+      g.render_effect(() => store.track([Field("items"), Len, Field("extra")])),
+    )
+  })
+  assert_eq(store.node_count(), 3)
+  owner.dispose()
+  let pruned = store.prune()
+  assert_eq(pruned, 3)
+  assert_eq(store.node_count(), 0)
+  store.dispose()
+  assert_eq(g.topology().slots().0, base_slots)
+}

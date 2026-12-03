@@ -119,8 +119,14 @@ fn Topology::count_run(self : Topology) -> Bool {
   if self.runs <= MAX_RUNS {
     return true
   }
-  self.updates = Some(self.take_queue())
-  self.effects = None
+  match self.updates {
+    Some(q) => q.clear()
+    None => ()
+  }
+  match self.effects {
+    Some(q) => q.clear()
+    None => ()
+  }
   self.runaway = true
   false
 }

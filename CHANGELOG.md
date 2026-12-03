@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-12-03)
+
+- **ReactiveTopology**: Cleared `self.updates` and `self.effects` in place inside `Topology::count_run` instead of replacing `self.updates` and nulling `self.effects`, preventing nested `run_updates` outer queue clobbering and `queue_pool` leaks on runaway abort.
+- **Reactive**: Added missing `pruned += c.prune_children()` recursion for `self.len` inside `PathNode::prune_children` so unwatched descendants under `Len` nodes are pruned cleanly.
+
 ## 0.1.1 (2026-12-03)
 
 - **ReactiveIncr**: Fixed nominal `MemoTable::named` eviction in `sweep_unobserved` (`root_named` and `ns_named` now expect `observer_count(arg_sig) == 1` for the memo's own plain observer slot), allocated child `Scope.owner` as parent-owned (`owned_by_parent`) to avoid accumulating `parent.cleanups`, and added `defer` restoration in `Scope::with_path`.

@@ -258,3 +258,49 @@ test "src_seen map reuses across reruns with >16 sources" {
     t.drop_handle(s)
   }
 }
+
+///|
+test "nested runaway in run_updates clears queues in place without clobbering outer effects" {
+  let t = @ReactiveTopology.Topology::new()
+  let a = t.signal_node()
+  let b = t.signal_node()
+  let armed = Ref(false)
+  let b_runs = Ref(0)
+  let (root, _) = t.with_root(() => {
+    ignore(
+      t.memo_node(() => {
+        t.read(a)
+        if armed.val {
+          t.notify(a)
+        }
+        Same
+      }),
+    )
+    ignore(
+      t.effect_node(@ReactiveTopology.Effect, () => {
+        t.read(b)
+        b_runs.val += 1
+        Same
+      }),
+    )
+  })
+  let ticks = Ref(0)
+  t.set_schedule_hook(Some(() => ticks.val += 1))
+  t.run_updates(true, () => {
+    armed.val = true
+    t.notify(a)
+    assert_eq(ticks.val, 0)
+    t.trigger_schedule()
+    assert_eq(ticks.val, 0)
+  })
+  assert_eq(ticks.val, 1)
+  assert_true(t.take_runaway())
+  armed.val = false
+  let before = b_runs.val
+  t.notify(b)
+  assert_eq(b_runs.val, before + 1)
+  t.set_schedule_hook(None)
+  t.dispose_owner(root)
+  t.drop_handle(a)
+  t.drop_handle(b)
+}

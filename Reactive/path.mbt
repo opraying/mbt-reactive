@@ -293,13 +293,15 @@ fn PathNode::prune_children(self : PathNode) -> Int32 {
     }
   }
   match self.len {
-    Some(c) =>
+    Some(c) => {
+      pruned += c.prune_children()
       if c.child_count() == 0 &&
         self.graph.topo.observer_count(c.signal_id) == 0 {
         c.dispose_self()
         self.len = None
         pruned += 1
       }
+    }
     None => ()
   }
   pruned
