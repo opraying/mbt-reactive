@@ -99,6 +99,18 @@ pub fn[T] IncrTree::to_array(Self[T], reverse? : Bool) -> Array[T]
 pub fn[T] IncrTree::to_list(Self[T]) -> IncrList[T]
 pub fn[T : @debug.Debug] IncrTree::to_repr(Self[T]) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ListOp[T] {
+  Insert(Int32, T)
+  Remove(Int32)
+  Update(Int32, T)
+  Move(Int32, Int32)
+  ReplaceAll(Array[T])
+}
+pub fn[T : Eq] ListOp::equal(Self[T], Self[T]) -> Bool
+pub fn[T : Eq] ListOp::not_equal(Self[T], Self[T]) -> Bool
+pub fn[T : @debug.Debug] ListOp::to_repr(Self[T]) -> @debug.Repr
+
 pub struct MemoTable[A, T] {
   // private fields
 }
@@ -124,6 +136,63 @@ pub fn Name::hash(Self) -> Int32
 pub fn Name::hash_combine(Self, Hasher) -> Unit
 pub fn Name::not_equal(Self, Self) -> Bool
 pub fn Name::to_repr(Self) -> @debug.Repr
+
+pub struct ProjectedList[T, K] {
+  // private fields
+}
+pub fn[T, K] ProjectedList::apply(Self[T, K], ListOp[T]) -> Array[ProjectionChange[T]]
+pub fn[T] ProjectedList::filter(@Reactive.Graph, ArrayView[T], predicate~ : (T) -> Bool) -> Self[T, Unit]
+pub fn[T, K : Compare] ProjectedList::filter_sort_by(@Reactive.Graph, ArrayView[T], predicate~ : (T) -> Bool, key~ : (T) -> K, is_valid_key? : (K) -> Bool) -> Self[T, K]
+pub fn[T, K] ProjectedList::filter_sort_by_with(@Reactive.Graph, ArrayView[T], predicate~ : (T) -> Bool, key~ : (T) -> K, compare~ : (K, K) -> Int32, is_valid_key? : (K) -> Bool) -> Self[T, K]
+pub fn[T, K] ProjectedList::get(Self[T, K], Int32) -> T?
+pub fn[T, K] ProjectedList::insert(Self[T, K], Int32, T) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::items(Self[T, K]) -> Array[T]
+pub fn[T, K] ProjectedList::last_changes(Self[T, K]) -> ArrayView[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::len(Self[T, K]) -> Int32
+pub fn[T, K] ProjectedList::move_item(Self[T, K], Int32, Int32) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::peek_get(Self[T, K], Int32) -> T?
+pub fn[T, K] ProjectedList::peek_items(Self[T, K]) -> Array[T]
+pub fn[T, K] ProjectedList::peek_len(Self[T, K]) -> Int32
+pub fn[T, K] ProjectedList::positions(Self[T, K]) -> ArrayView[Int32]
+pub fn[T, K] ProjectedList::push(Self[T, K], T) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::rebuild(Self[T, K]) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::remove(Self[T, K], Int32) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::replace_all(Self[T, K], ArrayView[T]) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::reset_stats(Self[T, K]) -> Unit
+pub fn[T, K] ProjectedList::set_predicate(Self[T, K], ((T) -> Bool)?) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::set_sort_by(Self[T, K], (T) -> K, compare~ : (K, K) -> Int32, is_valid_key? : (K) -> Bool) -> Array[ProjectionChange[T]]
+pub fn[T, K : Compare] ProjectedList::sort_by(@Reactive.Graph, ArrayView[T], key~ : (T) -> K, is_valid_key? : (K) -> Bool) -> Self[T, K]
+pub fn[T, K] ProjectedList::sort_by_with(@Reactive.Graph, ArrayView[T], key~ : (T) -> K, compare~ : (K, K) -> Int32, is_valid_key? : (K) -> Bool) -> Self[T, K]
+pub fn[T, K] ProjectedList::source_index_at(Self[T, K], Int32) -> Int32?
+pub fn[T, K] ProjectedList::source_len(Self[T, K]) -> Int32
+pub fn[T, K] ProjectedList::stats(Self[T, K]) -> ProjectionStats
+pub fn[T, K] ProjectedList::subscribe(Self[T, K], (ArrayView[ProjectionChange[T]]) -> Unit) -> () -> Unit
+pub fn[T, K] ProjectedList::update(Self[T, K], Int32, T) -> Array[ProjectionChange[T]]
+pub fn[T, K] ProjectedList::version(Self[T, K]) -> Int32
+pub fn[T, K] ProjectedList::window(Self[T, K], Int32, Int32) -> Array[T]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProjectionChange[T] {
+  Inserted(Int32, T)
+  Removed(Int32)
+  Updated(Int32, T)
+  Moved(Int32, Int32, T)
+  Reset
+}
+pub fn[T : Eq] ProjectionChange::equal(Self[T], Self[T]) -> Bool
+pub fn[T : Eq] ProjectionChange::not_equal(Self[T], Self[T]) -> Bool
+pub fn[T : @debug.Debug] ProjectionChange::to_repr(Self[T]) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct ProjectionStats {
+  predicate_evals : Int64
+  key_evals : Int64
+  rebuild_count : Int64
+  incremental_ops : Int64
+}
+pub fn ProjectionStats::equal(Self, Self) -> Bool
+pub fn ProjectionStats::not_equal(Self, Self) -> Bool
+pub fn ProjectionStats::to_repr(Self) -> @debug.Repr
 
 pub struct Scope {
   // private fields

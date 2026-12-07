@@ -62,6 +62,8 @@ pub fn Graph::render_effect(Self, () -> Unit) -> Owner
 pub fn Graph::reset_stats(Self) -> Unit
 pub fn[R] Graph::root(Self, () -> R raise?) -> (Owner, R) raise?
 pub fn[R] Graph::run_with_owner(Self, Owner, () -> R raise?) -> R raise?
+pub fn[K : Eq + Hash] Graph::selector_index(Self, K) -> SelectorIndex[K]
+pub fn[K : Eq + Hash] Graph::selector_index_of(Self, ReadSignal[K]) -> SelectorIndex[K]
 pub fn Graph::set_schedule_hook(Self, (() -> Unit)?) -> Unit
 pub fn[T : Eq] Graph::signal(Self, T) -> Signal[T]
 pub fn[T] Graph::signal_with(Self, T, same~ : (T, T) -> Bool) -> Signal[T]
@@ -175,6 +177,20 @@ pub fn[T] ReadSignal::peek(Self[T]) -> T
 pub fn[T, U : Eq] ReadSignal::select(Self[T], (T) -> U) -> U
 pub fn[T, U] ReadSignal::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
 
+pub struct SelectorIndex[K] {
+  // private fields
+}
+pub fn[K] SelectorIndex::bucket_count(Self[K]) -> Int32
+pub fn[K] SelectorIndex::dispose(Self[K]) -> Unit
+pub fn[K] SelectorIndex::get(Self[K]) -> K
+pub fn[K] SelectorIndex::is_live(Self[K]) -> Bool
+pub fn[K : Eq + Hash] SelectorIndex::is_selected(Self[K], K) -> Bool
+pub fn[K : Eq + Hash] SelectorIndex::new(K) -> Self[K]
+pub fn[K] SelectorIndex::peek(Self[K]) -> K
+pub fn[K : Eq] SelectorIndex::peek_selected(Self[K], K) -> Bool
+pub fn[K : Eq + Hash] SelectorIndex::set(Self[K], K) -> Bool
+pub fn[K : Eq + Hash] SelectorIndex::update(Self[K], (K) -> K) -> Bool
+
 pub struct Signal[T] {
   // private fields
 }
@@ -187,6 +203,7 @@ pub fn[T] Signal::peek(Self[T]) -> T
 pub fn[T] Signal::read_only(Self[T]) -> ReadSignal[T]
 pub fn[T, U : Eq] Signal::select(Self[T], (T) -> U) -> U
 pub fn[T, U] Signal::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
+pub fn[K : Eq + Hash] Signal::selector_index(Self[K]) -> SelectorIndex[K]
 pub fn[T] Signal::set(Self[T], T) -> Bool
 pub fn[T] Signal::subscribe(Self[T], (T) -> Unit) -> () -> Unit
 pub fn[T] Signal::try_get(Self[T]) -> T?
