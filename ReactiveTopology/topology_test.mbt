@@ -304,3 +304,133 @@ test "nested runaway in run_updates clears queues in place without clobbering ou
   t.drop_handle(a)
   t.drop_handle(b)
 }
+
+///|
+test "eager and lazy memos recover downstream effects after Failed" {
+  let t = @ReactiveTopology.Topology::new()
+  let src = t.signal_node()
+  let v = Ref(1)
+  let eager_val = Ref(0)
+  let lazy_val = Ref(0)
+  let seen_eager : Array[Int] = []
+  let seen_lazy : Array[Int] = []
+  let (root, _) = t.with_root(() => {
+    let em = t.memo_node(() => {
+      t.read(src)
+      if v.val == 2 {
+        Failed(Failure("boom-eager"))
+      } else {
+        eager_val.val = v.val * 10
+        Changed
+      }
+    })
+    let lm = t.lazy_memo_node(() => {
+      t.read(src)
+      if v.val == 2 {
+        Failed(Failure("boom-lazy"))
+      } else {
+        lazy_val.val = v.val * 100
+        Changed
+      }
+    })
+    ignore(
+      t.effect_node(@ReactiveTopology.Effect, () => {
+        t.read(em)
+        seen_eager.push(eager_val.val)
+        Same
+      }),
+    )
+    ignore(
+      t.effect_node(@ReactiveTopology.Effect, () => {
+        t.read(lm)
+        seen_lazy.push(lazy_val.val)
+        Same
+      }),
+    )
+  })
+  assert_eq(seen_eager, [10])
+  assert_eq(seen_lazy, [100])
+
+  // Source hits error state -> memo fails, failures recorded
+  v.val = 2
+  t.notify(src)
+  assert_true(t.take_failures().length() >= 1)
+
+  // Source recovers -> both eager and lazy memos MUST recompute and wake downstream effects!
+  v.val = 3
+  t.notify(src)
+  assert_eq(t.take_failures().length(), 0)
+  assert_eq(seen_eager[seen_eager.length() - 1], 30)
+  assert_eq(seen_lazy[seen_lazy.length() - 1], 300)
+
+  t.dispose_owner(root)
+  t.drop_handle(src)
+}
+
+///|
+test "memo failure: look_upstream does not spuriously retry failed memo when sibling source changes" {
+  let t = @ReactiveTopology.Topology::new()
+  let s0 = t.signal_node()
+  let s1 = t.signal_node()
+  let v0 = Ref(1)
+  let v1 = Ref(0)
+  let m1_evals = Ref(0)
+  let m1_val = Ref(0)
+  let m0_val = Ref(0)
+  let m2_val = Ref(0)
+
+  let (root, _) = t.with_root(() => {
+    let m0 = t.memo_node(() => {
+      t.read(s0)
+      // Constant for odd values so we can trigger PENDING -> look_upstream on m2
+      let next = if v0.val < 10 { 2 } else { v0.val }
+      if next != m0_val.val {
+        m0_val.val = next
+        Changed
+      } else {
+        Same
+      }
+    })
+    let m1 = t.memo_node(() => {
+      t.read(s1)
+      m1_evals.val += 1
+      if v1.val == 0 {
+        Failed(Failure("m1 boom"))
+      } else {
+        m1_val.val = v1.val * 10
+        Changed
+      }
+    })
+    ignore(
+      t.memo_node(() => {
+        t.read(m0)
+        t.read(m1)
+        let next = m0_val.val + m1_val.val
+        if next != m2_val.val {
+          m2_val.val = next
+          Changed
+        } else {
+          Same
+        }
+      }),
+    )
+  })
+  ignore(t.take_failures())
+  let evals_after_init = m1_evals.val
+
+  // Mutate s0 so m0 recomputes with Same -> m2 enters PENDING and calls look_upstream.
+  // Because m1's source s1 did NOT change, look_upstream must NOT retry m1.
+  v0.val = 3
+  t.notify(s0)
+  assert_eq(m1_evals.val, evals_after_init)
+
+  // Mutate s1 to recover m1 -> m1 recomputes and m2 updates.
+  v1.val = 5
+  t.notify(s1)
+  assert_eq(m1_evals.val, evals_after_init + 1)
+  assert_eq(m2_val.val, 52)
+
+  t.dispose_owner(root)
+  t.drop_handle(s0)
+  t.drop_handle(s1)
+}

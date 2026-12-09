@@ -126,6 +126,7 @@ priv struct Node {
   mut parking : Parking?
   mut handle : Bool
   mut disposed : Bool
+  mut failed : Bool
 }
 
 ///|
@@ -155,6 +156,7 @@ fn Node::new(kind : Kind, generation : Int32) -> Node {
     parking: None,
     handle: false,
     disposed: false,
+    failed: false,
   }
 }
 
@@ -163,6 +165,7 @@ fn Node::reset(self : Node, kind : Kind, generation : Int32) -> Unit {
   self.kind = kind
   self.generation = generation
   self.state = CLEAN
+  self.failed = false
   self.lazy_eval = false
   self.running = false
   self.track_cursor = 0

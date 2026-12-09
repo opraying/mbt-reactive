@@ -368,7 +368,8 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
     Failed(e) => {
       self.failures.push((id, e))
       if n.kind == Memo {
-        n.state = STALE
+        n.state = CLEAN
+        n.failed = true
         match n.owned {
           Some(owned) =>
             for ; owned.length() > 0; {
@@ -384,7 +385,8 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
       self.nodes[id].updated_at = time + 1L
     }
     _ if n.disposed => ()
-    changed =>
+    changed => {
+      n.failed = false
       if n.updated_at <= time {
         let notify = n.updated_at >= 0L && n.kind == Memo
         n.updated_at = time
@@ -392,6 +394,7 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
           self.notify(id)
         }
       }
+    }
   }
 }
 
@@ -459,7 +462,7 @@ pub fn Topology::ensure_memo(
     if check_cycle && n.running {
       return false
     }
-    if n.state == CLEAN {
+    if n.state == CLEAN && !n.failed {
       self.stats_cache_hits = sat_inc(self.stats_cache_hits)
       return true
     }
@@ -472,7 +475,7 @@ pub fn Topology::ensure_memo(
         None => ()
       }
     }
-    if n.state == STALE {
+    if n.state == STALE || n.failed {
       self.run_updates(false, () => self.update_computation(id))
     } else {
       let updates = self.updates
