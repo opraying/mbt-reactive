@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-12-11)
+
+- **Reactive**: Added tree-scoped typed reactive `Context[T]` (`Context::new(default_fn, same?)`, `Computed[T]`) with owner-scoped provider memos, zero global revision signal, custom `same` pruning, and automatic `Owner::dispose()` slot cleanup.
+- **Reactive**: Added zero-overhead-when-disabled `CauseId` + `CausalRing` (`FactKind`, `ConsequenceKind`, cross-frame root linking) and optional strict untracked-read diagnostic guard (`with_strict_read_guard` / `untracked_batch`).
+- **Reactive**: Added 500-node Studio/Dashboard dogfooding benchmark (`Reactive/context_dogfood_test.mbt`) comparing tree-scoped `Context[T]` vs naive global theme signal; aligned `version()` with `moon.mod` (`0.1.5`).
+
 ## 0.1.2 (2026-12-03)
 
 - **ReactiveTopology**: Cleared `self.updates` and `self.effects` in place inside `Topology::count_run` instead of replacing `self.updates` and nulling `self.effects`, preventing nested `run_updates` outer queue clobbering and `queue_pool` leaks on runaway abort.

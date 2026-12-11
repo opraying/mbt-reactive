@@ -4,4 +4,8 @@ import {
   "opraying/reactive/ReactiveTopology",
 }
 
+import {
+  "moonbitlang/core/bench",
+} for "test"
+
 supported_targets = "native+js"
