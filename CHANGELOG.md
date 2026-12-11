@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 (2026-12-11)
+
+- **Reactive**: Added zero-dependency value-level secret redaction (`Redacted[T]`, `Redacted::new`, `Redacted::expose`, `Redacted::expose_map`, `Redacted::is_empty`, `Redacted::to_json_string`, `Show`/`Debug` always rendering `"[redacted]"`, `Eq`) and constant-time comparisons (`ct_eq_bytes`, `ct_eq_str`).
+
 ## 0.1.5 (2026-12-11)
 
 - **Reactive**: Added tree-scoped typed reactive `Context[T]` (`Context::new(default_fn, same?)`, `Computed[T]`) with owner-scoped provider memos, zero global revision signal, custom `same` pruning, and automatic `Owner::dispose()` slot cleanup.

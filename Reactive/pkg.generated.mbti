@@ -13,11 +13,17 @@ pub fn create_effect(() -> Unit) -> Owner
 
 pub fn create_render_effect(() -> Unit) -> Owner
 
+pub fn ct_eq_bytes(BytesView, BytesView) -> Bool
+
+pub fn ct_eq_str(Redacted[String], Redacted[String]) -> Bool
+
 pub fn longest_increasing_subsequence(ArrayView[Int32]) -> Array[Bool]
 
 pub fn on_cleanup(() -> Unit) -> Unit
 
 pub fn[T] provide_context(ContextKey[T], T) -> Bool
+
+pub let redacted_placeholder : String
 
 pub fn[R] unowned(() -> R raise?) -> R raise?
 
@@ -308,6 +314,19 @@ pub fn[T, U] ReadSignal::map(Self[T], (T) -> U) -> Self[U]
 pub fn[T] ReadSignal::peek(Self[T]) -> T
 pub fn[T, U : Eq] ReadSignal::select(Self[T], (T) -> U) -> U
 pub fn[T, U] ReadSignal::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
+
+pub struct Redacted[T] {
+  // private fields
+}
+pub fn[T] Redacted::expose(Self[T]) -> T
+pub fn[T, U] Redacted::expose_map(Self[T], (T) -> U) -> U
+pub fn Redacted::is_empty(Self[String]) -> Bool
+pub fn[T] Redacted::new(T) -> Self[T]
+pub fn[T] Redacted::to_json_string(Self[T]) -> String
+pub fn[T] Redacted::to_string(Self[T]) -> String
+pub impl[T : Eq] Eq for Redacted[T]
+pub impl[T] Show for Redacted[T]
+pub impl[T] @debug.Debug for Redacted[T]
 
 pub struct SelectorIndex[K] {
   // private fields

@@ -2,7 +2,7 @@
 
 name = "opraying/reactive"
 
-version = "0.1.5"
+version = "0.1.6"
 
 repository = "https://github.com/opraying/mbt-reactive"
 
