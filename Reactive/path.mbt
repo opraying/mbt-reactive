@@ -142,6 +142,7 @@ pub fn PathNode::child(self : PathNode, step : PathStep) -> PathNode {
 /// Subscribe the currently running computation to this `PathNode`.
 pub fn PathNode::track(self : PathNode) -> Unit {
   if !self.disposed {
+    self.graph.check_read_guard(self.signal_id, "PathNode::track")
     self.graph.topo.read(self.signal_id)
   }
 }

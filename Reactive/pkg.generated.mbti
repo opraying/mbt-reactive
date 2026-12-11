@@ -23,6 +23,8 @@ pub fn[R] unowned(() -> R raise?) -> R raise?
 
 pub fn[R] untrack(() -> R raise?) -> R raise?
 
+pub fn[R] untracked_batch(() -> R raise?) -> R raise?
+
 pub fn[T] use_context(ContextKey[T]) -> T?
 
 pub fn version() -> String
@@ -31,24 +33,139 @@ pub fn[R] with_owner((Owner) -> R raise?) -> R raise?
 
 pub fn[R] with_root(() -> R raise?) -> (Owner, R) raise?
 
+pub fn[R] with_strict_read_guard(() -> R raise?, on_violation? : (UntrackedRead) -> Unit, abort_on_violation? : Bool) -> R raise?
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CausalEntry {
+  seq : Int64
+  cause : CauseId
+  root : CauseId
+  parent : CauseId
+  frame : Int64
+  kind : CausalEventKind
+  label : String
+}
+pub fn CausalEntry::equal(Self, Self) -> Bool
+pub fn CausalEntry::not_equal(Self, Self) -> Bool
+pub fn CausalEntry::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CausalEventKind {
+  Fact(FactKind)
+  Consequence(ConsequenceKind)
+}
+pub fn CausalEventKind::equal(Self, Self) -> Bool
+pub fn CausalEventKind::not_equal(Self, Self) -> Bool
+pub fn CausalEventKind::to_repr(Self) -> @debug.Repr
+pub impl Show for CausalEventKind
+
+pub struct CausalRing {
+  // private fields
+}
+pub fn CausalRing::advance_frame(Self) -> Int64
+pub fn CausalRing::capacity(Self) -> Int32
+pub fn CausalRing::chain(Self, CauseId) -> Array[CausalEntry]
+pub fn CausalRing::clear(Self) -> Unit
+pub fn CausalRing::current_cause(Self) -> CauseId
+pub fn CausalRing::current_root(Self) -> CauseId
+pub fn CausalRing::dropped_count(Self) -> Int64
+pub fn CausalRing::entries(Self) -> Array[CausalEntry]
+pub fn CausalRing::entries_for_root(Self, CauseId) -> Array[CausalEntry]
+pub fn CausalRing::frame(Self) -> Int64
+pub fn CausalRing::is_enabled(Self) -> Bool
+pub fn CausalRing::len(Self) -> Int32
+pub fn CausalRing::new(capacity? : Int32, enabled? : Bool) -> Self
+pub fn CausalRing::record_consequence(Self, ConsequenceKind, label? : String, cause? : CauseId) -> CauseId
+pub fn CausalRing::record_fact(Self, FactKind, label? : String, parent? : CauseId) -> CauseId
+pub fn CausalRing::record_root_fact(Self, FactKind, label? : String) -> CauseId
+pub fn CausalRing::root_of(Self, CauseId) -> CauseId
+pub fn CausalRing::set_enabled(Self, Bool) -> Unit
+pub fn CausalRing::total_recorded(Self) -> Int64
+pub fn[R] CausalRing::with_cause(Self, CauseId, () -> R raise?) -> R raise?
+pub fn[R] CausalRing::with_fact(Self, FactKind, label? : String, (CauseId) -> R raise?) -> R raise?
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct CauseId(Int64)
+pub fn CauseId::equal(Self, Self) -> Bool
+pub fn CauseId::hash(Self) -> Int32
+pub fn CauseId::hash_combine(Self, Hasher) -> Unit
+pub fn CauseId::is_valid(Self) -> Bool
+pub fn CauseId::none() -> Self
+pub fn CauseId::not_equal(Self, Self) -> Bool
+pub fn CauseId::raw(Self) -> Int64
+pub fn CauseId::to_repr(Self) -> @debug.Repr
+pub impl Show for CauseId
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum ConsequenceKind {
+  StateChange
+  CommandIssued
+  CommandInterrupted
+}
+pub fn ConsequenceKind::equal(Self, Self) -> Bool
+pub fn ConsequenceKind::hash(Self) -> Int32
+pub fn ConsequenceKind::hash_combine(Self, Hasher) -> Unit
+pub fn ConsequenceKind::not_equal(Self, Self) -> Bool
+pub fn ConsequenceKind::to_repr(Self) -> @debug.Repr
+pub impl Show for ConsequenceKind
+
+pub struct Context[T] {
+  // private fields
+}
+pub fn[T] Context::active_providers(Self[T]) -> Int32
+pub fn[T] Context::as_read(Self[T], graph? : Graph) -> ReadSignal[T]
+pub fn[T] Context::computed(Self[T], graph? : Graph) -> Memo[T]?
+pub fn[T] Context::free_slot_count(Self[T]) -> Int32
+pub fn[T] Context::get(Self[T], graph? : Graph) -> T
+pub fn[T] Context::id(Self[T]) -> Int32
+pub fn[T] Context::new(() -> T, same? : (T, T) -> Bool) -> Self[T]
+pub fn[T : Eq] Context::new_eq(() -> T) -> Self[T]
+pub fn[T] Context::peek(Self[T], graph? : Graph) -> T
+pub fn[T] Context::provide(Self[T], () -> T, graph? : Graph) -> Bool
+pub fn[T] Context::provide_computed(Self[T], () -> T, graph? : Graph) -> Memo[T]?
+pub fn[T] Context::provide_value(Self[T], T, graph? : Graph) -> Bool
+pub fn[T] Context::slot_capacity(Self[T]) -> Int32
+
 pub struct ContextKey[T] {
   // private fields
 }
 pub fn[T] ContextKey::new(default? : T) -> Self[T]
 
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum FactKind {
+  Input
+  CommandResult
+  Subscription
+  External
+  Lifecycle
+}
+pub fn FactKind::equal(Self, Self) -> Bool
+pub fn FactKind::hash(Self) -> Int32
+pub fn FactKind::hash_combine(Self, Hasher) -> Unit
+pub fn FactKind::not_equal(Self, Self) -> Bool
+pub fn FactKind::to_repr(Self) -> @debug.Repr
+pub impl Show for FactKind
+
 pub struct Graph {
   // private fields
 }
+pub fn Graph::advance_causal_frame(Self) -> Int64
 pub fn[R] Graph::batch(Self, () -> R raise?) -> R raise?
+pub fn Graph::causal_ring(Self) -> CausalRing
 pub fn Graph::clear_failures(Self) -> Unit
+pub fn Graph::clear_untracked_reads(Self) -> Unit
+pub fn[T] Graph::context_computed(Self, Context[T]) -> Memo[T]?
 pub fn Graph::current_owner(Self) -> Owner?
 pub fn Graph::default_graph() -> Self
+pub fn Graph::disable_causal(Self) -> Unit
 pub fn Graph::dispose_owner(Self, Owner) -> Unit
 pub fn Graph::effect(Self, () -> Unit) -> Owner
+pub fn Graph::enable_causal(Self, capacity? : Int32) -> Unit
 pub fn Graph::failure_count(Self) -> Int32
+pub fn[T] Graph::has_context(Self, Context[T]) -> Bool
 pub fn Graph::has_owner(Self) -> Bool
 pub fn[T : Eq] Graph::lazy_memo(Self, () -> T) -> LazyMemo[T]
 pub fn[T] Graph::lazy_memo_with(Self, () -> T, same~ : (T, T) -> Bool) -> LazyMemo[T]
@@ -56,8 +173,16 @@ pub fn[T : Eq] Graph::memo(Self, () -> T) -> Memo[T]
 pub fn[T] Graph::memo_with(Self, () -> T, same~ : (T, T) -> Bool) -> Memo[T]
 pub fn Graph::new() -> Self
 pub fn Graph::on_cleanup(Self, () -> Unit) -> Unit
+pub fn[T] Graph::peek_context(Self, Context[T]) -> T
 pub fn[T] Graph::provide(Self, ContextKey[T], T) -> Bool
+pub fn[T] Graph::provide_context(Self, Context[T], () -> T) -> Bool
+pub fn[T] Graph::provide_context_computed(Self, Context[T], () -> T) -> Memo[T]?
+pub fn[T] Graph::provide_context_value(Self, Context[T], T) -> Bool
+pub fn[T] Graph::read_context(Self, Context[T]) -> T
 pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(Self, () -> ArrayView[T], key~ : (T) -> K, mount_row~ : (ReadSignal[T], ReadSignal[Int32]) -> Row, reconcile_rows~ : (ArrayView[Row], ArrayView[Bool]) -> Unit, unmount_row? : (Row) -> Unit) -> Owner
+pub fn Graph::record_consequence(Self, ConsequenceKind, label? : String, cause? : CauseId) -> CauseId
+pub fn Graph::record_fact(Self, FactKind, label? : String, parent? : CauseId) -> CauseId
+pub fn Graph::record_root_fact(Self, FactKind, label? : String) -> CauseId
 pub fn Graph::render_effect(Self, () -> Unit) -> Owner
 pub fn Graph::reset_stats(Self) -> Unit
 pub fn[R] Graph::root(Self, () -> R raise?) -> (Owner, R) raise?
@@ -71,6 +196,7 @@ pub fn Graph::snapshot(Self) -> Array[@ReactiveTopology.NodeInfo]
 pub fn Graph::stats(Self) -> @ReactiveTopology.Stats
 pub fn Graph::take_failures(Self) -> Array[(Int32, Error)]
 pub fn Graph::take_runaway(Self) -> Bool
+pub fn Graph::take_untracked_reads(Self) -> Array[UntrackedRead]
 pub fn Graph::topology(Self) -> @ReactiveTopology.Topology
 pub fn Graph::try_effect(Self, () -> Unit raise) -> Owner
 pub fn[T : Eq] Graph::try_lazy_memo(Self, () -> T raise) -> LazyMemo[T]
@@ -80,8 +206,13 @@ pub fn[T] Graph::try_memo_with(Self, () -> T raise, same~ : (T, T) -> Bool) -> M
 pub fn Graph::try_render_effect(Self, () -> Unit raise) -> Owner
 pub fn[R] Graph::unowned(Self, () -> R raise?) -> R raise?
 pub fn[R] Graph::untrack(Self, () -> R raise?) -> R raise?
+pub fn[R] Graph::untracked_batch(Self, () -> R raise?) -> R raise?
+pub fn Graph::untracked_read_count(Self) -> Int32
 pub fn[T] Graph::use_context(Self, ContextKey[T]) -> T?
+pub fn[R] Graph::with_cause(Self, CauseId, () -> R raise?) -> R raise?
+pub fn[R] Graph::with_fact(Self, FactKind, label? : String, (CauseId) -> R raise?) -> R raise?
 pub fn[R] Graph::with_owner(Self, (Owner) -> R raise?) -> R raise?
+pub fn[R] Graph::with_strict_read_guard(Self, () -> R raise?, on_violation? : (UntrackedRead) -> Unit, abort_on_violation? : Bool) -> R raise?
 
 pub struct LazyMemo[T] {
   // private fields
@@ -96,6 +227,7 @@ pub fn[T] LazyMemo::peek(Self[T]) -> T?
 pub fn[T, U : Eq] LazyMemo::select(Self[T], (T) -> U) -> U
 pub fn[T, U] LazyMemo::select_with(Self[T], (T) -> U, same~ : (U, U) -> Bool) -> U
 
+#alias(Computed)
 pub struct Memo[T] {
   // private fields
 }
@@ -209,6 +341,16 @@ pub fn[T] Signal::subscribe(Self[T], (T) -> Unit) -> () -> Unit
 pub fn[T] Signal::try_get(Self[T]) -> T?
 pub fn[T] Signal::try_set(Self[T], T) -> Bool
 pub fn[T] Signal::update(Self[T], (T) -> T) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UntrackedRead {
+  node_id : Int32
+  kind : String
+}
+pub fn UntrackedRead::equal(Self, Self) -> Bool
+pub fn UntrackedRead::not_equal(Self, Self) -> Bool
+pub fn UntrackedRead::to_repr(Self) -> @debug.Repr
+pub impl Show for UntrackedRead
 
 // Type aliases
 pub using @ReactiveTopology {type Kind}

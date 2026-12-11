@@ -74,6 +74,7 @@ pub fn[T] Signal::try_get(self : Signal[T]) -> T? {
   if !self.is_live() {
     return None
   }
+  self.graph.check_read_guard(self.id, "Signal::try_get")
   self.graph.topo.read(self.id)
   Some(self.value)
 }
@@ -84,6 +85,7 @@ pub fn[T] Signal::get(self : Signal[T]) -> T {
   if !self.is_live() {
     abort("signal read after its owner was disposed")
   }
+  self.graph.check_read_guard(self.id, "Signal::get")
   self.graph.topo.read(self.id)
   self.value
 }
@@ -101,6 +103,14 @@ pub fn[T] Signal::try_set(self : Signal[T], next : T) -> Bool {
     return false
   }
   self.value = next
+  if self.graph.causal.is_enabled() {
+    ignore(
+      self.graph.causal.record_consequence(
+        StateChange,
+        label="signal#\{self.id}",
+      ),
+    )
+  }
   match self.listeners {
     Some(list) if !list.is_empty() => {
       let snapshot = list.copy()
@@ -155,6 +165,9 @@ pub fn[T, U] Signal::select_with(
     abort("signal read after its owner was disposed")
   }
   let topo = self.graph.topo
+  if topo.listener() < 0 {
+    self.graph.check_read_guard(self.id, "Signal::select")
+  }
   let projected = {
     let prev = topo.set_listener(@ReactiveTopology.NONE)
     defer ignore(topo.set_listener(prev))
@@ -313,6 +326,7 @@ pub fn[T] Graph::try_memo_with(
 ///|
 /// Read the up-to-date memoized value and track a dependency in the active observer.
 pub fn[T] Memo::get(self : Memo[T]) -> T {
+  self.graph.check_read_guard(self.id, "Memo::get")
   if self.graph.topo.live(self.id, self.generation) {
     self.graph.topo.read(self.id)
   }
@@ -356,6 +370,9 @@ pub fn[T, U] Memo::select_with(
     None => abort("memo read before it produced a value")
   }
   let topo = self.graph.topo
+  if topo.listener() < 0 {
+    self.graph.check_read_guard(self.id, "Memo::select")
+  }
   let projected = {
     let prev = topo.set_listener(@ReactiveTopology.NONE)
     defer ignore(topo.set_listener(prev))
@@ -468,6 +485,9 @@ pub fn[T, U] ReadSignal::select_with(
         ignore(self.graph.topo.ensure_memo(nid, false))
       }
       let topo = self.graph.topo
+      if topo.listener() < 0 {
+        self.graph.check_read_guard(nid, "ReadSignal::select")
+      }
       let projected = {
         let prev = topo.set_listener(@ReactiveTopology.NONE)
         defer ignore(topo.set_listener(prev))

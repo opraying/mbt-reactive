@@ -108,6 +108,7 @@ pub fn[T] LazyMemo::get(self : LazyMemo[T]) -> T {
 /// Demand the up-to-date value, returning `fallback` when encountering an active
 /// recursive cycle. Aborts on cycle when `fallback` is `None`.
 pub fn[T] LazyMemo::get_cycle(self : LazyMemo[T], fallback : T?) -> T {
+  self.graph.check_read_guard(self.id, "LazyMemo::get")
   if self.graph.topo.live(self.id, self.generation) {
     if !self.graph.topo.read_cycle(self.id) {
       return match fallback {
@@ -158,6 +159,9 @@ pub fn[T, U] LazyMemo::select_with(
     None => abort("lazy memo read before it produced a value")
   }
   let topo = self.graph.topo
+  if topo.listener() < 0 {
+    self.graph.check_read_guard(self.id, "LazyMemo::select")
+  }
   let projected = {
     let prev = topo.set_listener(@ReactiveTopology.NONE)
     defer ignore(topo.set_listener(prev))

@@ -19,6 +19,12 @@ pub type ReactiveEffect = Owner
 /// effects, lexical contexts, and hierarchical ownership scopes.
 pub struct Graph {
   priv topo : @ReactiveTopology.Topology
+  priv mut causal : CausalRing
+  priv mut strict_read_depth : Int32
+  priv mut untracked_depth : Int32
+  priv mut strict_abort : Bool
+  priv mut strict_handler : ((UntrackedRead) -> Unit)?
+  priv untracked_reads : Array[UntrackedRead]
 }
 
 ///|
@@ -27,7 +33,15 @@ let default_graph_cell : Ref[Graph?] = Ref(None)
 ///|
 /// Create a fresh isolated reactive `Graph`.
 pub fn Graph::new() -> Graph {
-  { topo: @ReactiveTopology.Topology::new(), }
+  {
+    topo: @ReactiveTopology.Topology::new(),
+    causal: CausalRing::new(enabled=false),
+    strict_read_depth: 0,
+    untracked_depth: 0,
+    strict_abort: false,
+    strict_handler: None,
+    untracked_reads: [],
+  }
 }
 
 ///|
@@ -68,6 +82,10 @@ pub fn[R] Graph::batch(self : Graph, f : () -> R raise?) -> R raise? {
 /// Run `f` without tracking reactive reads in the enclosing observer, restoring
 /// tracking even if `f` raises.
 pub fn[R] Graph::untrack(self : Graph, f : () -> R raise?) -> R raise? {
+  self.untracked_depth += 1
+  defer {
+    self.untracked_depth -= 1
+  }
   self.topo.untrack(f)
 }
 
@@ -306,6 +324,12 @@ pub fn Graph::take_runaway(self : Graph) -> Bool {
 let next_context_key : Ref[Int32] = Ref(0)
 
 ///|
+fn alloc_context_key_id() -> Int32 {
+  next_context_key.val += 1
+  next_context_key.val
+}
+
+///|
 /// Typed lexical context key scoped to the reactive `Owner` hierarchy.
 /// Recycles released slot ids so long-lived apps never exhaust slot counters.
 pub struct ContextKey[T] {
@@ -319,9 +343,8 @@ pub struct ContextKey[T] {
 ///|
 /// Create a new `ContextKey[T]` with an optional fallback `default` value.
 pub fn[T] ContextKey::new(default? : T) -> ContextKey[T] {
-  next_context_key.val += 1
   {
-    id: next_context_key.val,
+    id: alloc_context_key_id(),
     values: Map([]),
     free_slots: [],
     next_slot: 1,

@@ -102,6 +102,7 @@ pub fn[K] SelectorIndex::get(self : SelectorIndex[K]) -> K {
   if self.disposed {
     abort("selector index read after disposal")
   }
+  self.graph.check_read_guard(self.value_node, "SelectorIndex::get")
   self.graph.topo.read(self.value_node)
   self.current
 }
@@ -160,6 +161,8 @@ pub fn[K : Eq + Hash] SelectorIndex::is_selected(
         }
       })
     }
+  } else {
+    self.graph.check_read_guard(self.value_node, "SelectorIndex::is_selected")
   }
   self.current == key
 }
