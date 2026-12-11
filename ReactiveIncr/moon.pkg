@@ -1,6 +1,7 @@
 // Owner-scoped Adapton-style demand-driven incremental computation (`Scope`, `Art`, `MemoTable`, `CellTable`, `IncrList`, `IncrTree`).
 
 import {
+  "opraying/reactive/ReactiveKernel",
   "opraying/reactive/Reactive",
   "opraying/reactive/ReactiveTopology",
 }

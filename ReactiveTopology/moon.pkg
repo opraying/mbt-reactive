@@ -1,3 +1,7 @@
 // Value-free reactive topology arena and Solid 1.9 push-pull topological scheduler (`native + js`).
 
+import {
+  "opraying/reactive/ReactiveKernel",
+}
+
 supported_targets = "native+js"

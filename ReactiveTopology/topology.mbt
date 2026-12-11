@@ -76,8 +76,7 @@ fn Topology::alloc(self : Topology, kind : Kind) -> Int32 {
   match self.free.pop() {
     Some(id) => {
       let n = self.nodes[id]
-      let generation = n.generation + 1
-      n.reset(kind, if generation <= 0 { 1 } else { generation })
+      n.reset(kind, @ReactiveKernel.generation_next(n.generation))
       id
     }
     None => {
@@ -433,6 +432,7 @@ pub fn Topology::take_runaway(self : Topology) -> Bool {
 
 ///|
 fn Topology::queue_effect(self : Topology, id : Int32) -> Unit {
+  self.nodes[id].queued_at = self.exec
   let entry = (id, self.nodes[id].generation)
   match self.effects {
     Some(q) => q.push(entry)
@@ -442,6 +442,7 @@ fn Topology::queue_effect(self : Topology, id : Int32) -> Unit {
 
 ///|
 fn Topology::queue_update(self : Topology, id : Int32) -> Unit {
+  self.nodes[id].queued_at = self.exec
   let entry = (id, self.nodes[id].generation)
   match self.updates {
     Some(q) => q.push(entry)

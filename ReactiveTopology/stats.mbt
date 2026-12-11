@@ -1,15 +1,8 @@
 /// - **Overlay**: stdlib-traits — Saturating 64-bit runtime telemetry (`Stats`) and detached topology snapshots (`NodeInfo`).
 
 ///|
-const COUNTER_MAX : Int64 = 9223372036854775807L
-
-///|
 fn sat_inc(value : Int64) -> Int64 {
-  if value == COUNTER_MAX {
-    value
-  } else {
-    value + 1L
-  }
+  @ReactiveKernel.counter_sat_inc(value)
 }
 
 ///|

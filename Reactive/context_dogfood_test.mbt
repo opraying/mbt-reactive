@@ -20,7 +20,7 @@ test "dogfood: 500-node Studio/Dashboard tree with Dark Popover override (naive 
   // -------------------------------------------------------------------------
   let g_naive = @Reactive.Graph::new()
   let global_theme : @Reactive.Signal[StudioTheme] = g_naive.signal_with(
-    { palette: 0, token: 0 },
+    { palette: 0, token: 0, },
     same=(a, b) => a.palette == b.palette && a.token == b.token,
   )
   let global_wakeups = Ref(0)
@@ -56,7 +56,7 @@ test "dogfood: 500-node Studio/Dashboard tree with Dark Popover override (naive 
   for step in 1..<=updates {
     // 15 palette changes, 5 same-palette token tweaks (steps 4, 8, 12, 16, 20)
     let palette = if step % 4 == 0 { (step - 1) % 3 + 1 } else { step % 3 + 1 }
-    ignore(global_theme.set({ palette, token: step }))
+    ignore(global_theme.set({ palette, token: step, }))
   }
   let global_us = @bench.monotonic_clock_end(ts_global)
 
@@ -65,17 +65,16 @@ test "dogfood: 500-node Studio/Dashboard tree with Dark Popover override (naive 
   // -------------------------------------------------------------------------
   let g_scoped = @Reactive.Graph::new()
   let theme_ctx : @Reactive.Context[StudioTheme] = @Reactive.Context::new(
-    () => { palette: 0, token: 0 },
+    () => { palette: 0, token: 0, },
     same=(a, b) => a.palette == b.palette,
   )
-  let base_theme = g_scoped.signal_with(
-    { palette: 0, token: 0 },
-    same=(a, b) => a.palette == b.palette && a.token == b.token,
-  )
-  let popover_theme = g_scoped.signal_with(
-    { palette: 1, token: 0 },
-    same=(a, b) => a.palette == b.palette && a.token == b.token,
-  )
+  let base_theme = g_scoped.signal_with({ palette: 0, token: 0, }, same=(a, b) => {
+    a.palette == b.palette && a.token == b.token
+  })
+  let popover_theme = g_scoped.signal_with({ palette: 1, token: 0, }, same=(
+    a,
+    b,
+  ) => a.palette == b.palette && a.token == b.token)
   let scoped_sibling_wakeups = Ref(0)
   let scoped_popover_wakeups = Ref(0)
   let memo_evals = Ref(0)
@@ -121,7 +120,7 @@ test "dogfood: 500-node Studio/Dashboard tree with Dark Popover override (naive 
   let ts_scoped = @bench.monotonic_clock_start()
   for step in 1..<=updates {
     let palette = if step % 4 == 0 { (step - 1) % 3 + 1 } else { step % 3 + 1 }
-    ignore(popover_theme.set({ palette, token: step }))
+    ignore(popover_theme.set({ palette, token: step, }))
   }
   let scoped_us = @bench.monotonic_clock_end(ts_scoped)
 

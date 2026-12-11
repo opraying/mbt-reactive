@@ -1,6 +1,7 @@
 // Ergonomic typed reactive engine (`Graph`, `Owner`, `Signal`, `Memo`, `LazyMemo`, `ReadSignal`, `ContextKey`, `PathStore`, `reconcile_keyed`).
 
 import {
+  "opraying/reactive/ReactiveKernel",
   "opraying/reactive/ReactiveTopology",
 }
 

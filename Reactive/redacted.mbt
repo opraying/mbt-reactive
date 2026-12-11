@@ -17,7 +17,7 @@ pub struct Redacted[T] {
 ///|
 /// Wrap `value` inside an opaque `Redacted[T]` container.
 pub fn[T] Redacted::new(value : T) -> Redacted[T] {
-  { inner: value }
+  { inner: value, }
 }
 
 ///|
@@ -54,19 +54,19 @@ pub fn[T] Redacted::to_json_string(self : Redacted[T]) -> String {
 }
 
 ///|
-pub impl[T] Show for Redacted[T] with output(self, logger) {
+pub impl[T] Show for Redacted[T] with fn output(self, logger) {
   ignore(self)
   logger.write_string(redacted_placeholder)
 }
 
 ///|
-pub impl[T] Debug for Redacted[T] with to_repr(self) {
+pub impl[T] Debug for Redacted[T] with fn to_repr(self) {
   let _ = self
   Repr(redacted_placeholder)
 }
 
 ///|
-pub impl[T : Eq] Eq for Redacted[T] with equal(self, other) {
+pub impl[T : Eq] Eq for Redacted[T] with fn equal(self, other) {
   self.inner == other.inner
 }
 

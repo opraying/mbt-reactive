@@ -22,7 +22,7 @@ pub fn[R] Topology::run_updates(
     self.effects = Some(self.take_queue())
     false
   }
-  self.exec += 1L
+  self.exec = @ReactiveKernel.epoch_next(self.exec)
   defer {
     self.complete_updates(wait)
     if !wait {
@@ -61,10 +61,11 @@ fn Topology::complete_updates(self : Topology, wait : Bool) -> Unit {
       deferred_user = self.take_queue()
       self.updates = Some(self.take_queue())
       self.effects = Some(self.take_queue())
-      self.exec += 1L
+      self.exec = @ReactiveKernel.epoch_next(self.exec)
       for pair in user_batch {
         let (e, gen) = pair
         if self.live(e, gen) && self.nodes[e].kind == UserEffect {
+          self.nodes[e].queued_at = -1L
           if !self.count_run() {
             break
           }
@@ -77,7 +78,7 @@ fn Topology::complete_updates(self : Topology, wait : Bool) -> Unit {
     }
     self.updates = Some(self.take_queue())
     self.effects = Some(self.take_queue())
-    self.exec += 1L
+    self.exec = @ReactiveKernel.epoch_next(self.exec)
     self.run_render_effects(effects, deferred_user)
     self.recycle_queue(effects)
     self.run_queued_updates()
@@ -96,6 +97,7 @@ fn Topology::run_queued_updates(self : Topology) -> Unit {
         if !self.live(next, gen) {
           continue
         }
+        self.nodes[next].queued_at = -1L
         if !self.count_run() {
           break
         }
@@ -142,6 +144,7 @@ fn Topology::run_render_effects(
     if !self.live(e, gen) {
       continue
     }
+    self.nodes[e].queued_at = -1L
     if self.nodes[e].kind == UserEffect {
       deferred_user.push(pair)
     } else {
@@ -387,7 +390,7 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
     _ if n.disposed => ()
     changed => {
       n.failed = false
-      if n.updated_at <= time {
+      if @ReactiveKernel.can_stamp_epoch(n.updated_at, time) {
         let notify = n.updated_at >= 0L && n.kind == Memo
         n.updated_at = time
         if notify && changed is Changed {
@@ -417,7 +420,7 @@ pub fn Topology::notify(self : Topology, id : Int32) -> Unit {
       }
       i += 1
       let on = self.nodes[o]
-      if on.disposed || on.state == STALE {
+      if on.disposed {
         continue
       }
       if on.running && back_slot >= on.track_cursor {
@@ -431,20 +434,31 @@ pub fn Topology::notify(self : Topology, id : Int32) -> Unit {
           }
         None => ()
       }
-      if on.state == CLEAN {
+      // Verified dirtying decision (@ReactiveKernel.notify_decision): every
+      // live observer becomes Dirty and is (re-)queued by kind, so an
+      // observer stranded Stale/Pending by a runaway queue clear recovers on
+      // the next notification instead of being skipped forever. Duplicate
+      // queue entries are harmless: `run_top` no-ops once Clean.
+      let decision = @ReactiveKernel.notify_decision(
+        on.state,
+        on.kind == Memo,
+        on.lazy_eval,
+        on.disposed,
+        on.queued_at == self.exec,
+      )
+      if decision.propagate {
         self.stats_dirtyings = sat_inc(self.stats_dirtyings)
-        if on.kind == Memo {
-          if !on.lazy_eval {
-            self.queue_update(o)
-          }
-        } else {
-          self.queue_effect(o)
-        }
         if on.obs_id.length() > 0 {
           self.mark_downstream(o)
         }
       }
-      on.state = STALE
+      if decision.queue_update {
+        self.queue_update(o)
+      }
+      if decision.queue_effect {
+        self.queue_effect(o)
+      }
+      self.nodes[o].state = decision.next_state
     }
   })
 }
@@ -462,7 +476,7 @@ pub fn Topology::ensure_memo(
     if check_cycle && n.running {
       return false
     }
-    if n.state == CLEAN && !n.failed {
+    if @ReactiveKernel.memo_cache_hit(n.state, n.failed) {
       self.stats_cache_hits = sat_inc(self.stats_cache_hits)
       return true
     }

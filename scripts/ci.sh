@@ -24,6 +24,9 @@ echo "==> 4. package tests (debug: native + js)"
 echo "==> 5. package tests (release: native + js)"
 ./scripts/reactive-build.sh test --release
 
+echo "==> 5c. formal verification (moon prove: ReactiveKernel)"
+./scripts/verify-prove.sh ReactiveKernel
+
 echo "==> 6. .moonignore packaging check"
 ./scripts/reactive-build.sh publish-check
 

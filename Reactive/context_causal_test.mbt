@@ -388,11 +388,7 @@ test "Context[T]: default_fn without same and Context::as_read projection" {
     assert_true(ctx.provide(() => sig.get(), graph=g))
     assert_true(ctx.computed(graph=g) is Some(_))
     let ro = ctx.as_read(graph=g)
-    ignore(
-      g.render_effect(() => {
-        seen.push(ro.select(p => p.0))
-      }),
-    )
+    ignore(g.render_effect(() => seen.push(ro.select(p => p.0))))
   })
   assert_eq(seen, ["a"])
   // `ro.select` prunes identical first field even though Context has no `same`.

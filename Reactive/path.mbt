@@ -153,7 +153,7 @@ pub fn PathNode::notify(self : PathNode) -> Unit {
   if self.disposed {
     return
   }
-  self.version += 1
+  self.version = @ReactiveKernel.version_bump(self.version)
   if self.graph.topo.observer_count(self.signal_id) > 0 {
     self.graph.topo.notify(self.signal_id)
     self.graph.topo.trigger_schedule()
@@ -216,7 +216,7 @@ fn PathNode::diff_children_unchecked(
               c.child_count() > 0 {
               if c.diff_children_unchecked(ov, nv) {
                 any_changed = true
-                c.version += 1
+                c.version = @ReactiveKernel.version_bump(c.version)
               }
             } else if !path_val_same_opt(ov, nv) {
               any_changed = true
@@ -427,7 +427,7 @@ pub fn PathStore::commit(
     self.root.child_count() > 0 {
     self.graph.batch(() => {
       if self.root.diff_children_unchecked(Some(old), Some(now)) {
-        self.root.version += 1
+        self.root.version = @ReactiveKernel.version_bump(self.root.version)
       }
     })
     return

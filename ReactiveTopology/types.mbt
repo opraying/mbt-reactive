@@ -111,6 +111,7 @@ priv struct Node {
   mut run : (() -> Outcome)?
   mut on_release : (() -> Unit)?
   mut updated_at : Int64
+  mut queued_at : Int64
   src_id : Array[Int32]
   src_slot : Array[Int32]
   mut src_proj : Array[(() -> Bool)?]?
@@ -141,6 +142,7 @@ fn Node::new(kind : Kind, generation : Int32) -> Node {
     run: None,
     on_release: None,
     updated_at: -1L,
+    queued_at: -1L,
     src_id: [],
     src_slot: [],
     src_proj: None,
@@ -172,6 +174,7 @@ fn Node::reset(self : Node, kind : Kind, generation : Int32) -> Unit {
   self.run = None
   self.on_release = None
   self.updated_at = -1L
+  self.queued_at = -1L
   self.src_id.clear()
   self.src_slot.clear()
   self.src_proj = None

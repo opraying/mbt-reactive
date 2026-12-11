@@ -605,10 +605,11 @@ fn Topology::mark_downstream(self : Topology, id : Int32) -> Unit {
       let o = cn.obs_id[i]
       let back_slot = cn.obs_slot[i]
       let on = self.nodes[o]
-      if on.state == CLEAN && !on.disposed {
-        if on.running && back_slot >= on.track_cursor {
-          continue
-        }
+      if @ReactiveKernel.downstream_should_mark_pending(
+          on.state,
+          on.disposed,
+          on.running && back_slot >= on.track_cursor,
+        ) {
         on.state = PENDING
         self.stats_dirtyings = sat_inc(self.stats_dirtyings)
         if on.kind == Memo {

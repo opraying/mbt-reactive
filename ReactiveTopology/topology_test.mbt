@@ -312,8 +312,8 @@ test "eager and lazy memos recover downstream effects after Failed" {
   let v = Ref(1)
   let eager_val = Ref(0)
   let lazy_val = Ref(0)
-  let seen_eager : Array[Int] = []
-  let seen_lazy : Array[Int] = []
+  let seen_eager : Array[Int32] = []
+  let seen_lazy : Array[Int32] = []
   let (root, _) = t.with_root(() => {
     let em = t.memo_node(() => {
       t.read(src)
@@ -433,4 +433,29 @@ test "memo failure: look_upstream does not spuriously retry failed memo when sib
   t.dispose_owner(root)
   t.drop_handle(s0)
   t.drop_handle(s1)
+}
+
+///|
+test "runaway-cleared effects recover on next notify (stranded STALE re-queued)" {
+  let t = @ReactiveTopology.Topology::new()
+  let a = t.signal_node()
+  let val = Ref(0)
+  let armed = Ref(true)
+  let last_seen = Ref(-1)
+  ignore(
+    t.effect_node(@ReactiveTopology.Effect, () => {
+      t.read(a)
+      last_seen.val = val.val
+      if armed.val {
+        t.notify(a)
+      }
+      Same
+    }),
+  )
+  assert_true(t.take_runaway())
+  armed.val = false
+  val.val = 9999
+  t.notify(a)
+  assert_eq(last_seen.val, 9999)
+  t.drop_handle(a)
 }

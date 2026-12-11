@@ -82,9 +82,11 @@ pub fn[R] Graph::batch(self : Graph, f : () -> R raise?) -> R raise? {
 /// Run `f` without tracking reactive reads in the enclosing observer, restoring
 /// tracking even if `f` raises.
 pub fn[R] Graph::untrack(self : Graph, f : () -> R raise?) -> R raise? {
-  self.untracked_depth += 1
+  self.untracked_depth = @ReactiveKernel.depth_inc(self.untracked_depth)
   defer {
-    self.untracked_depth -= 1
+    self.untracked_depth = @ReactiveKernel.depth_dec_saturating(
+      self.untracked_depth,
+    )
   }
   self.topo.untrack(f)
 }

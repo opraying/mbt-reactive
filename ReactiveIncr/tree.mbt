@@ -32,7 +32,7 @@ pub fn[T] IncrTree::from_array(values : ArrayView[T]) -> IncrTree[T] {
       let middle = start + (end - start) / 2
       let (left, ll) = build(start, middle)
       let (right, rl) = build(middle, end)
-      let level = ll.max(rl) + 1
+      let level = @ReactiveKernel.tree_level(ll.max(rl))
       (Bin(level, left, right), level)
     }
   }

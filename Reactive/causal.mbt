@@ -624,7 +624,7 @@ pub fn[R] Graph::with_strict_read_guard(
   on_violation? : (UntrackedRead) -> Unit,
   abort_on_violation? : Bool,
 ) -> R raise? {
-  self.strict_read_depth += 1
+  self.strict_read_depth = @ReactiveKernel.depth_inc(self.strict_read_depth)
   let prev_handler = self.strict_handler
   let prev_abort = self.strict_abort
   match on_violation {
@@ -636,7 +636,9 @@ pub fn[R] Graph::with_strict_read_guard(
     None => ()
   }
   defer {
-    self.strict_read_depth -= 1
+    self.strict_read_depth = @ReactiveKernel.depth_dec_saturating(
+      self.strict_read_depth,
+    )
     self.strict_handler = prev_handler
     self.strict_abort = prev_abort
   }
@@ -651,9 +653,11 @@ pub fn[R] Graph::untracked_batch(
   self : Graph,
   body : () -> R raise?,
 ) -> R raise? {
-  self.untracked_depth += 1
+  self.untracked_depth = @ReactiveKernel.depth_inc(self.untracked_depth)
   defer {
-    self.untracked_depth -= 1
+    self.untracked_depth = @ReactiveKernel.depth_dec_saturating(
+      self.untracked_depth,
+    )
   }
   self.topo.untrack(() => self.topo.batch(body))
 }

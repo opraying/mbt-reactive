@@ -1,0 +1,8 @@
+// Ring-0 formally verified reactive state-lattice, epoch, batch-depth, and rank kernel (`moon prove`, `native+js`, zero FFI).
+
+import {
+}
+
+supported_targets = "native+js"
+
+proof_enabled = true

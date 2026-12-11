@@ -1,0 +1,69 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/reactive/ReactiveKernel"
+
+// Values
+pub const COUNTER_MAX : Int64 = 9223372036854775807
+
+pub const DEPTH_MAX : Int32 = 1000000
+
+pub const GEN_MAX : Int32 = 2147483647
+
+pub const RANK_MAX : Int32 = 1000000
+
+pub const STATE_CLEAN : Int32 = 0
+
+pub const STATE_PENDING : Int32 = 2
+
+pub const STATE_STALE : Int32 = 1
+
+pub fn can_stamp_epoch(Int64, Int64) -> Bool
+
+pub fn child_rank(Int32) -> Int32
+
+pub fn child_rank_matches_logic(Int32, Int32) -> Bool
+
+pub fn counter_sat_inc(Int64) -> Int64
+
+pub fn depth_dec_saturating(Int32) -> Int32
+
+pub fn depth_inc(Int32) -> Int32
+
+pub fn downstream_should_mark_pending(Int32, Bool, Bool) -> Bool
+
+pub fn epoch_next(Int64) -> Int64
+
+pub fn generation_next(Int32) -> Int32
+
+pub fn lattice_order_check(Int32, Int32, Int32) -> Bool
+
+pub fn memo_cache_hit(Int32, Bool) -> Bool
+
+pub fn midpoint(Int32, Int32) -> Int32
+
+pub fn notify_decision(Int32, Bool, Bool, Bool, Bool) -> NotifyDecision
+
+pub fn rank_edge_ok(Int32, Int32) -> Bool
+
+pub fn rank_edge_transitive_check(Int32, Int32, Int32) -> Bool
+
+pub fn should_flush_at_zero(Int32) -> Bool
+
+pub fn state_rank(Int32) -> Int32
+
+pub fn tree_level(Int32) -> Int32
+
+pub fn version_bump(Int32) -> Int32
+
+// Errors
+
+// Types and methods
+pub(all) struct NotifyDecision {
+  next_state : Int32
+  queue_update : Bool
+  queue_effect : Bool
+  propagate : Bool
+}
+
+// Type aliases
+
+// Traits

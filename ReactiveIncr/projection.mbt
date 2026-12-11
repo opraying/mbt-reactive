@@ -306,7 +306,7 @@ fn[T, K] ProjectedList::lower_bound(
   let mut lo = 0
   let mut hi = self.positions.length()
   while lo < hi {
-    let mid = lo + (hi - lo) / 2
+    let mid = @ReactiveKernel.midpoint(lo, hi)
     let p = self.positions[mid]
     let p_key = if self.cmp is Some(_) { self.sort_keys[p] } else { None }
     if self.compare_src_entries(p, p_key, target_src, target_key) < 0 {

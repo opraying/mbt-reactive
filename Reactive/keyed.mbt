@@ -38,7 +38,7 @@ pub fn longest_increasing_subsequence(from : ArrayView[Int32]) -> Array[Bool] {
     let mut lo = 0
     let mut hi = tails.length()
     while lo < hi {
-      let mid = (lo + hi) / 2
+      let mid = @ReactiveKernel.midpoint(lo, hi)
       if from[tails[mid]] < v {
         lo = mid + 1
       } else {
