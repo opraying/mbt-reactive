@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 (2026-12-11)
+
+- Fix (`ReactiveKernel` Ring-0 formal proofs via `moon prove`): fix runaway-stranded `STALE` recovery in reactive graph propagation.
+
 ## 0.1.6 (2026-12-11)
 
 - **Reactive**: Added zero-dependency value-level secret redaction (`Redacted[T]`, `Redacted::new`, `Redacted::expose`, `Redacted::expose_map`, `Redacted::is_empty`, `Redacted::to_json_string`, `Show`/`Debug` always rendering `"[redacted]"`, `Eq`) and constant-time comparisons (`ct_eq_bytes`, `ct_eq_str`).
