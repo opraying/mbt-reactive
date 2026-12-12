@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.8] - 2026-12-12
+
+_Changes since `6d8b72ccd0d96dc55d3775f1645570a3193f527a`_
+
+### Bug Fixes
+
+- fix(package): ship only packages and standard docs (#2) (`77180aa`)
+
 ## [0.1.7] - 2026-12-12
 
 _Changes since `4f7d6b1c3e96ef69410aba3b14d8eac4fa82bc00`_
@@ -60,4 +68,5 @@ _Changes since `4f7d6b1c3e96ef69410aba3b14d8eac4fa82bc00`_
 - `ReactiveTopology`: Value-free slot arena with generation counters, Solid 1.9 two-phase (`Effect` / `UserEffect`) glitch-free push-pull topological scheduler, zero-node edge projection pruning, owner parking/unparking with park guards, context frames, schedule hook, failure capture, runaway guard, and 64-bit telemetry (`Stats`, `NodeInfo`).
 - `Reactive`: Typed `Graph`, `Owner`, `Signal[T]` (unowned-safe `Signal::new` + imperative `subscribe`), `Memo[T]`, `LazyMemo[T]` (with cycle cutting), `ReadSignal[T]`, `ContextKey[T]`, `PathStore` (`ArrayView` path APIs), headless keyed LIS reconciler (`longest_increasing_subsequence`, `Graph::reconcile_keyed`), and default-graph helpers.
 - `ReactiveIncr`: Owner-scoped Adapton-style demand-driven incremental engine (`Name`, `Scope`, `Art[T]`, `MemoTable[A, T]`, `CellTable[T]`, `IncrList[T]`, `IncrTree[T]`, `monoid_of_tree`, `mergesort_list_of_tree`, `tree_of_list`).
+
 
