@@ -7,7 +7,7 @@ pub using @ReactiveTopology {type Kind, type Stats, type NodeInfo}
 ///|
 /// Return the semantic version of `opraying/reactive`.
 pub fn version() -> String {
-  "0.1.7"
+  "0.1.8"
 }
 
 ///|
