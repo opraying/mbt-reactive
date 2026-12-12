@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.1.7] - 2026-12-12
+
+_Changes since `4f7d6b1c3e96ef69410aba3b14d8eac4fa82bc00`_
+
+### Features
+
+- feat(verify): add ReactiveKernel proof ring-0 and fix runaway-stranded STALE recovery (`4e88ecf`)
+- feat(reactive): add Redacted[T], ct_eq_bytes/ct_eq_str, and bump v0.1.6 (`bcc09de`)
+- feat(reactive): add tree-scoped Context[T], CausalRing, and strict read guard (`421d21f`)
+- feat(reactive): add O(1) SelectorIndex and incremental ProjectedList filter/sort_by (v0.1.3) (`baa557b`)
+
+### Bug Fixes
+
+- fix(topology): track memo Failed separately from CLEAN (`326dff5`)
+- fix(reactive): clear queues in place on runaway and recurse PathNode::prune_children into len (v0.1.2) (`3ad250c`)
+
+### Other Changes
+
+- chore(reactive): bump v0.1.5 and add 500-node Context[T] dogfooding benchmark (`174c1fb`)
+- test(reactive): add 5k-fanout and 10k-update extreme stress test (`638dbe4`)
+- build(bench): declare the bench as pkgtype(kind: "executable") (`dbaa583`)
+- ci: check version() against moon.mod (`78c4cf8`)
+- build: check-fmt.sh covers moon.pkg/moon.mod (objc2 version) (`0bccc2c`)
+- release: 0.1.1 (fix MemoTable eviction, projection/owner leaks, unwind hygiene, hot-path allocs) (`ae45c1c`)
+- docs: unify AGENTS.md to standard mbt-* template (`87835dc`)
+- docs: rewrite the README around scripts, design, and an example (`227aef6`)
+- chore(infra): add Nix flake.nix, flake.lock, and .envrc pinning MoonBit v0.10.22 (`85b535a`)
+
 ## 0.1.7 (2026-12-11)
 
 - Fix (`ReactiveKernel` Ring-0 formal proofs via `moon prove`): fix runaway-stranded `STALE` recovery in reactive graph propagation.
@@ -32,3 +60,4 @@
 - `ReactiveTopology`: Value-free slot arena with generation counters, Solid 1.9 two-phase (`Effect` / `UserEffect`) glitch-free push-pull topological scheduler, zero-node edge projection pruning, owner parking/unparking with park guards, context frames, schedule hook, failure capture, runaway guard, and 64-bit telemetry (`Stats`, `NodeInfo`).
 - `Reactive`: Typed `Graph`, `Owner`, `Signal[T]` (unowned-safe `Signal::new` + imperative `subscribe`), `Memo[T]`, `LazyMemo[T]` (with cycle cutting), `ReadSignal[T]`, `ContextKey[T]`, `PathStore` (`ArrayView` path APIs), headless keyed LIS reconciler (`longest_increasing_subsequence`, `Graph::reconcile_keyed`), and default-graph helpers.
 - `ReactiveIncr`: Owner-scoped Adapton-style demand-driven incremental engine (`Name`, `Scope`, `Art[T]`, `MemoTable[A, T]`, `CellTable[T]`, `IncrList[T]`, `IncrTree[T]`, `monoid_of_tree`, `mergesort_list_of_tree`, `tree_of_list`).
+
