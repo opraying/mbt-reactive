@@ -1,9 +1,0 @@
-import {
-  "opraying/reactive/Reactive" @reactive,
-  "opraying/reactive/ReactiveIncr" @incr,
-  "moonbitlang/core/env",
-}
-
-pkgtype(kind: "executable")
-
-supported_targets = "native+js"
