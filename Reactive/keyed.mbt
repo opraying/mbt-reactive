@@ -111,17 +111,40 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
         let next_items = items()
         self.untrack(() => {
           self.batch(() => {
-            let dedup : Array[(K, T)] = []
+            let prev_rows = rows_ref.val
+            let next_len = next_items.length()
+            if !prev_rows.is_empty() && next_len == prev_rows.length() {
+              let mut same_order = true
+              for i in 0..<next_len {
+                if key(next_items[i]) != prev_rows[i].key {
+                  same_order = false
+                  break
+                }
+              }
+              if same_order {
+                let out_rows : Array[Row] = Array(capacity=next_len)
+                for i in 0..<next_len {
+                  let existing = prev_rows[i]
+                  ignore(existing.item.set(next_items[i]))
+                  out_rows.push(existing.row)
+                }
+                let stay = Array::make(next_len, true)
+                reconcile_rows(out_rows, stay)
+                return
+              }
+            }
+            let dedup_keys : Array[K] = Array(capacity=next_len)
+            let dedup_items : Array[T] = Array(capacity=next_len)
             let seen : Map[K, Bool] = Map([])
             for it in next_items {
               let k = key(it)
               if !seen.contains(k) {
                 seen[k] = true
-                dedup.push((k, it))
+                dedup_keys.push(k)
+                dedup_items.push(it)
               }
             }
-            let prev_rows = rows_ref.val
-            let n = dedup.length()
+            let n = dedup_keys.length()
             let from = Array::make(n, -1)
             let mut kept_count = 0
             if !prev_rows.is_empty() {
@@ -136,7 +159,7 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
               }
               if !old_pos.is_empty() {
                 for idx in 0..<n {
-                  match old_pos.get(dedup[idx].0) {
+                  match old_pos.get(dedup_keys[idx]) {
                     Some(pi) => {
                       from[idx] = pi
                       kept_count += 1
@@ -154,7 +177,8 @@ pub fn[T : Eq, K : Eq + Hash, Row] Graph::reconcile_keyed(
             let next_entries : Array[KeyedEntry[T, K, Row]] = Array(capacity=n)
             let out_rows : Array[Row] = Array(capacity=n)
             for idx in 0..<n {
-              let (k, it) = dedup[idx]
+              let k = dedup_keys[idx]
+              let it = dedup_items[idx]
               let prev_idx = from[idx]
               if prev_idx >= 0 {
                 let existing = prev_rows[prev_idx]

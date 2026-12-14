@@ -16,6 +16,7 @@ pub const STATE_PENDING : Int32 = 2
 /// Decision returned by `notify_decision`: the observer's next state and
 /// whether it must be (re-)queued for update/effect execution and whether
 /// dirtying must propagate further downstream.
+#valtype
 pub(all) struct NotifyDecision {
   next_state : Int32
   queue_update : Bool
@@ -26,6 +27,7 @@ pub(all) struct NotifyDecision {
 ///|
 /// Rank of a topology state in the `Clean < Check < Dirty` lattice:
 /// `Clean -> 0`, `Pending` (`Check`) `-> 1`, `Stale` (`Dirty`) `-> 2`.
+#inline
 pub fn state_rank(
   state : Int32,
 ) -> Int32 where {
@@ -49,6 +51,7 @@ pub fn state_rank(
 ///|
 /// Verify the lattice order `Clean < Check < Dirty` and rank monotonicity
 /// of dirtying transitions (`Clean -> Check -> Dirty` never decreases rank).
+#inline
 pub fn lattice_order_check(
   clean_state : Int32,
   pending_state : Int32,
@@ -78,6 +81,7 @@ pub fn lattice_order_check(
 /// `propagate` (further
 /// downstream dirtying) is set exactly for a fresh `Clean -> Dirty`
 /// transition, preserving single-visit downstream marking.
+#inline
 pub fn notify_decision(
   state : Int32,
   is_memo : Bool,
@@ -130,6 +134,7 @@ pub fn notify_decision(
 /// Decide whether downstream marking (`Topology::mark_downstream`) must move
 /// an observer from `Clean` to `Check` (`STATE_PENDING`): only a live `Clean`
 /// observer that is not skipped as currently-running-ahead may be marked.
+#inline
 pub fn downstream_should_mark_pending(
   state : Int32,
   disposed : Bool,
@@ -150,6 +155,7 @@ pub fn downstream_should_mark_pending(
 ///|
 /// Whether a memo node may serve its cached value without recomputation:
 /// exactly when it is `Clean` and its last evaluation did not fail.
+#inline
 pub fn memo_cache_hit(
   state : Int32,
   failed : Bool,

@@ -1,12 +1,15 @@
 /// - **Overlay**: stdlib-traits — Saturating 64-bit runtime telemetry (`Stats`) and detached topology snapshots (`NodeInfo`).
 
 ///|
+#inline
 fn sat_inc(value : Int64) -> Int64 {
   @ReactiveKernel.counter_sat_inc(value)
 }
 
 ///|
 /// Cumulative saturating 64-bit runtime statistics for a reactive topology.
+/// Acyclic: holds only scalar counters.
+#unsafe_cycle_free
 #derive(Eq, Debug)
 pub struct Stats {
   active_nodes : Int32
@@ -45,6 +48,8 @@ pub impl Show for Stats with fn output(self, logger) {
 ///|
 /// Detached metadata snapshot of a single live or disposed non-free node.
 /// `dependencies` preserves exact observation order.
+/// Acyclic: holds only scalars, Kind enum, and `Array[Int32]`.
+#unsafe_cycle_free
 #derive(Eq, Debug)
 pub struct NodeInfo {
   id : Int32
@@ -111,12 +116,12 @@ pub fn Topology::snapshot(self : Topology) -> Array[NodeInfo] {
     out.push({
       id,
       kind: n.kind,
-      lazy_eval: n.lazy_eval,
+      lazy_eval: n.is_lazy_eval(),
       state: n.state,
       owner: n.owner,
-      observer_count: n.obs_id.length(),
-      dependencies: n.src_id.copy(),
-      disposed: n.disposed,
+      observer_count: n.obs.length(),
+      dependencies: n.src.map(e => e.node),
+      disposed: n.is_disposed(),
       parked,
     })
   }

@@ -6,6 +6,7 @@ pub const RANK_MAX : Int32 = 1000000
 
 ///|
 /// Rank of a child node directly below `parent_rank`: `parent_rank + 1`.
+#inline
 pub fn child_rank(
   parent_rank : Int32,
 ) -> Int32 where {
@@ -21,6 +22,7 @@ pub fn child_rank(
 ///|
 /// Height/level of a binary tree whose taller child has level `child_max`:
 /// `child_max + 1`, strictly above both children.
+#inline
 pub fn tree_level(
   child_max : Int32,
 ) -> Int32 where {
@@ -35,6 +37,7 @@ pub fn tree_level(
 ///|
 /// Whether a DAG edge `parent -> child` respects topological rank order
 /// (`parent_rank < child_rank`) within rank bounds.
+#inline
 pub fn rank_edge_ok(
   parent_rank : Int32,
   child_rank_value : Int32,
@@ -52,6 +55,7 @@ pub fn rank_edge_ok(
 ///|
 /// Verify rank edges compose along a chain: if a child edge is rank-valid
 /// and a grandchild edge is rank-valid, the transitive edge is rank-valid.
+#inline
 pub fn rank_edge_transitive_check(
   a : Int32,
   b : Int32,
@@ -71,6 +75,7 @@ pub fn rank_edge_transitive_check(
 ///|
 /// Overflow-safe binary-search midpoint `lo + (hi - lo) / 2` inside `[lo, hi]`:
 /// at least `lo`, below `hi` for non-empty ranges, and equal to `lo` when empty.
+#inline
 pub fn midpoint(
   lo : Int32,
   hi : Int32,
@@ -88,6 +93,7 @@ pub fn midpoint(
 
 ///|
 /// Verify `child_rank` agrees with the specification-level rank step.
+#inline
 pub fn child_rank_matches_logic(
   parent_rank : Int32,
   child : Int32,

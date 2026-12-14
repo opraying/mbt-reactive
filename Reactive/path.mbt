@@ -60,9 +60,9 @@ pub struct PathNode {
   priv signal_id : Int32
   priv step : PathStep?
   priv mut version : Int32
-  priv fields : Map[String, PathNode]
-  priv indices : Map[Int32, PathNode]
-  priv keys : Map[String, PathNode]
+  priv mut fields : Map[String, PathNode]?
+  priv mut indices : Map[Int32, PathNode]?
+  priv mut keys : Map[String, PathNode]?
   priv mut len : PathNode?
   priv mut disposed : Bool
 }
@@ -74,9 +74,9 @@ fn PathNode::new(graph : Graph, step : PathStep?) -> PathNode {
     signal_id: graph.topo.signal_node(),
     step,
     version: 0,
-    fields: Map([]),
-    indices: Map([]),
-    keys: Map([]),
+    fields: None,
+    indices: None,
+    keys: None,
     len: None,
     disposed: false,
   }
@@ -103,19 +103,40 @@ pub fn PathNode::version(self : PathNode) -> Int32 {
 ///|
 /// Return the number of direct child `PathNode`s under this node.
 pub fn PathNode::child_count(self : PathNode) -> Int32 {
-  self.fields.length() +
-  self.indices.length() +
-  self.keys.length() +
-  (if self.len is Some(_) { 1 } else { 0 })
+  let fc = match self.fields {
+    Some(m) => m.length()
+    None => 0
+  }
+  let ic = match self.indices {
+    Some(m) => m.length()
+    None => 0
+  }
+  let kc = match self.keys {
+    Some(m) => m.length()
+    None => 0
+  }
+  fc + ic + kc + (if self.len is Some(_) { 1 } else { 0 })
 }
 
 ///|
 /// Find an existing child `PathNode` for `step`, if any.
 pub fn PathNode::get_child(self : PathNode, step : PathStep) -> PathNode? {
   match step {
-    Field(name) => self.fields.get(name)
-    Index(idx) => self.indices.get(idx)
-    Key(k) => self.keys.get(k)
+    Field(name) =>
+      match self.fields {
+        Some(m) => m.get(name)
+        None => None
+      }
+    Index(idx) =>
+      match self.indices {
+        Some(m) => m.get(idx)
+        None => None
+      }
+    Key(k) =>
+      match self.keys {
+        Some(m) => m.get(k)
+        None => None
+      }
     Len => self.len
   }
 }
@@ -128,9 +149,33 @@ pub fn PathNode::child(self : PathNode, step : PathStep) -> PathNode {
     None => {
       let node = PathNode::new(self.graph, Some(step))
       match step {
-        Field(name) => self.fields[name] = node
-        Index(idx) => self.indices[idx] = node
-        Key(k) => self.keys[k] = node
+        Field(name) =>
+          match self.fields {
+            Some(m) => m[name] = node
+            None => {
+              let m : Map[String, PathNode] = Map([])
+              m[name] = node
+              self.fields = Some(m)
+            }
+          }
+        Index(idx) =>
+          match self.indices {
+            Some(m) => m[idx] = node
+            None => {
+              let m : Map[Int32, PathNode] = Map([])
+              m[idx] = node
+              self.indices = Some(m)
+            }
+          }
+        Key(k) =>
+          match self.keys {
+            Some(m) => m[k] = node
+            None => {
+              let m : Map[String, PathNode] = Map([])
+              m[k] = node
+              self.keys = Some(m)
+            }
+          }
         Len => self.len = Some(node)
       }
       node
@@ -161,15 +206,28 @@ pub fn PathNode::notify(self : PathNode) -> Unit {
 }
 
 ///|
+#locals(f)
 fn PathNode::for_each_child(self : PathNode, f : (PathNode) -> Unit) -> Unit {
-  for _, c in self.fields {
-    f(c)
+  match self.fields {
+    Some(m) =>
+      for _, c in m {
+        f(c)
+      }
+    None => ()
   }
-  for _, c in self.indices {
-    f(c)
+  match self.indices {
+    Some(m) =>
+      for _, c in m {
+        f(c)
+      }
+    None => ()
   }
-  for _, c in self.keys {
-    f(c)
+  match self.keys {
+    Some(m) =>
+      for _, c in m {
+        f(c)
+      }
+    None => ()
   }
   match self.len {
     Some(c) => f(c)
@@ -240,59 +298,60 @@ fn PathNode::count_descendants(self : PathNode) -> Int32 {
 }
 
 ///|
+fn[K : Eq + Hash] PathNode::prune_map(
+  self : PathNode,
+  m_opt : Map[K, PathNode]?,
+) -> (Map[K, PathNode]?, Int32) {
+  match m_opt {
+    None => (None, 0)
+    Some(m) =>
+      if m.is_empty() {
+        (None, 0)
+      } else {
+        let mut pruned = 0
+        let mut dead : Array[K]? = None
+        for k, c in m {
+          pruned += c.prune_children()
+          if c.child_count() == 0 &&
+            self.graph.topo.observer_count(c.signal_id) == 0 {
+            match dead {
+              Some(d) => d.push(k)
+              None => dead = Some([k])
+            }
+          }
+        }
+        match dead {
+          Some(d) =>
+            for k in d {
+              match m.get(k) {
+                Some(c) => {
+                  c.dispose_self()
+                  m.remove(k)
+                  pruned += 1
+                }
+                None => ()
+              }
+            }
+          None => ()
+        }
+        if m.is_empty() {
+          (None, pruned)
+        } else {
+          (Some(m), pruned)
+        }
+      }
+  }
+}
+
+///|
 fn PathNode::prune_children(self : PathNode) -> Int32 {
-  let mut pruned = 0
-  let dead_fields : Array[String] = []
-  for name, c in self.fields {
-    pruned += c.prune_children()
-    if c.child_count() == 0 && self.graph.topo.observer_count(c.signal_id) == 0 {
-      dead_fields.push(name)
-    }
-  }
-  for name in dead_fields {
-    match self.fields.get(name) {
-      Some(c) => {
-        c.dispose_self()
-        self.fields.remove(name)
-        pruned += 1
-      }
-      None => ()
-    }
-  }
-  let dead_indices : Array[Int32] = []
-  for idx, c in self.indices {
-    pruned += c.prune_children()
-    if c.child_count() == 0 && self.graph.topo.observer_count(c.signal_id) == 0 {
-      dead_indices.push(idx)
-    }
-  }
-  for idx in dead_indices {
-    match self.indices.get(idx) {
-      Some(c) => {
-        c.dispose_self()
-        self.indices.remove(idx)
-        pruned += 1
-      }
-      None => ()
-    }
-  }
-  let dead_keys : Array[String] = []
-  for k, c in self.keys {
-    pruned += c.prune_children()
-    if c.child_count() == 0 && self.graph.topo.observer_count(c.signal_id) == 0 {
-      dead_keys.push(k)
-    }
-  }
-  for k in dead_keys {
-    match self.keys.get(k) {
-      Some(c) => {
-        c.dispose_self()
-        self.keys.remove(k)
-        pruned += 1
-      }
-      None => ()
-    }
-  }
+  let (next_fields, pf) = self.prune_map(self.fields)
+  self.fields = next_fields
+  let (next_indices, pi) = self.prune_map(self.indices)
+  self.indices = next_indices
+  let (next_keys, pk) = self.prune_map(self.keys)
+  self.keys = next_keys
+  let mut pruned = pf + pi + pk
   match self.len {
     Some(c) => {
       pruned += c.prune_children()
@@ -319,9 +378,9 @@ fn PathNode::dispose_self(self : PathNode) -> Unit {
 ///|
 fn PathNode::dispose_all(self : PathNode) -> Unit {
   self.for_each_child(c => c.dispose_all())
-  self.fields.clear()
-  self.indices.clear()
-  self.keys.clear()
+  self.fields = None
+  self.indices = None
+  self.keys = None
   self.len = None
   self.dispose_self()
 }
@@ -382,6 +441,7 @@ pub fn PathStore::track(self : PathStore, path : ArrayView[PathStep]) -> Unit {
 
 ///|
 /// Track `path` in the active observer and invoke `read`.
+#locals(read)
 pub fn[T] PathStore::read_at(
   self : PathStore,
   path : ArrayView[PathStep],
@@ -423,21 +483,28 @@ pub fn PathStore::commit(
   if physical_equal(old, now) {
     return
   }
-  if self.graph.topo.observer_count(self.root.signal_id) == 0 &&
-    self.root.child_count() > 0 {
-    self.graph.batch(() => {
-      if self.root.diff_children_unchecked(Some(old), Some(now)) {
-        self.root.version = @ReactiveKernel.version_bump(self.root.version)
-      }
-    })
-    return
-  }
-  if old == now {
+  let has_children = self.root.child_count() > 0
+  if self.graph.topo.observer_count(self.root.signal_id) == 0 {
+    if has_children {
+      self.graph.batch(() => {
+        if self.root.diff_children_unchecked(Some(old), Some(now)) {
+          self.root.version = @ReactiveKernel.version_bump(self.root.version)
+        }
+      })
+    } else if old != now {
+      self.root.version = @ReactiveKernel.version_bump(self.root.version)
+    }
     return
   }
   self.graph.batch(() => {
-    self.root.notify()
-    ignore(self.root.diff_children_unchecked(Some(old), Some(now)))
+    let child_changed = if has_children {
+      self.root.diff_children_unchecked(Some(old), Some(now))
+    } else {
+      false
+    }
+    if child_changed || old != now {
+      self.root.notify()
+    }
   })
 }
 

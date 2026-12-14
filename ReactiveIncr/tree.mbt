@@ -21,22 +21,33 @@ pub extend IncrTree with Hash::{hash, hash_combine}
 pub extend IncrTree with Debug::{to_repr}
 
 ///|
+#inline
+fn[T] tree_height(t : IncrTree[T]) -> Int32 {
+  match t {
+    Bin(l, _, _) | Named(_, l, _, _) => l
+    Nil | Leaf(_) | Art(_) => 0
+  }
+}
+
+///|
 /// Build a balanced immutable `IncrTree[T]` from an `ArrayView[T]`.
 pub fn[T] IncrTree::from_array(values : ArrayView[T]) -> IncrTree[T] {
-  fn build(start : Int32, end : Int32) -> (IncrTree[T], Int32) {
+  fn build(start : Int32, end : Int32) -> IncrTree[T] {
     if start == end {
-      (Nil, 0)
+      Nil
     } else if end - start == 1 {
-      (Leaf(values[start]), 0)
+      Leaf(values[start])
     } else {
       let middle = start + (end - start) / 2
-      let (left, ll) = build(start, middle)
-      let (right, rl) = build(middle, end)
-      let level = @ReactiveKernel.tree_level(ll.max(rl))
-      (Bin(level, left, right), level)
+      let left = build(start, middle)
+      let right = build(middle, end)
+      let level = @ReactiveKernel.tree_level(
+        tree_height(left).max(tree_height(right)),
+      )
+      Bin(level, left, right)
     }
   }
-  build(0, values.length()).0
+  build(0, values.length())
 }
 
 ///|

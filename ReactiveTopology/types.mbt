@@ -92,11 +92,43 @@ pub(all) struct Frame {
 }
 
 ///|
+/// Compact value-type arena entry `(id, generation)` stored inline in queues,
+/// ownership lists, and parking buffers (zero heap allocation, `VAL_ARRAY`).
+#valtype
+#derive(Eq)
+priv struct NodeEntry {
+  id : Int32
+  gen : Int32
+}
+
+///|
 /// Deferred execution state attached to a parked owner subtree.
 priv struct Parking {
   mut guard_id : Int32
   mut parked : Bool
-  deferred : Array[(Int32, Int32)]
+  deferred : Array[NodeEntry]
+}
+
+///|
+const NODE_FLAG_LAZY_EVAL : Int32 = 1
+
+///|
+const NODE_FLAG_RUNNING : Int32 = 2
+
+///|
+const NODE_FLAG_HANDLE : Int32 = 4
+
+///|
+const NODE_FLAG_DISPOSED : Int32 = 8
+
+///|
+const NODE_FLAG_FAILED : Int32 = 16
+
+///|
+#valtype
+priv struct HalfEdge {
+  node : Int32
+  back_slot : Int32
 }
 
 ///|
@@ -105,29 +137,23 @@ priv struct Node {
   mut kind : Kind
   mut generation : Int32
   mut state : Int32
-  mut lazy_eval : Bool
-  mut running : Bool
+  mut flags : Int32
   mut track_cursor : Int32
   mut run : (() -> Outcome)?
   mut on_release : (() -> Unit)?
   mut updated_at : Int64
   mut queued_at : Int64
-  src_id : Array[Int32]
-  src_slot : Array[Int32]
+  src : Array[HalfEdge]
   mut src_proj : Array[(() -> Bool)?]?
-  mut src_seen : Map[Int32, Unit]?
-  obs_id : Array[Int32]
-  obs_slot : Array[Int32]
+  mut seen_at : Int64
+  obs : Array[HalfEdge]
   mut obs_proj : Array[(() -> Bool)?]?
   mut owner : Int32
   mut owner_slot : Int32
-  mut owned : Array[(Int32, Int32)]?
+  mut owned : Array[NodeEntry]?
   mut cleanups : Array[() -> Unit]?
   mut context : Frame?
   mut parking : Parking?
-  mut handle : Bool
-  mut disposed : Bool
-  mut failed : Bool
 }
 
 ///|
@@ -136,19 +162,16 @@ fn Node::new(kind : Kind, generation : Int32) -> Node {
     kind,
     generation,
     state: CLEAN,
-    lazy_eval: false,
-    running: false,
+    flags: 0,
     track_cursor: 0,
     run: None,
     on_release: None,
     updated_at: -1L,
     queued_at: -1L,
-    src_id: [],
-    src_slot: [],
+    src: [],
     src_proj: None,
-    src_seen: None,
-    obs_id: [],
-    obs_slot: [],
+    seen_at: -1L,
+    obs: [],
     obs_proj: None,
     owner: NONE,
     owner_slot: -1,
@@ -156,9 +179,6 @@ fn Node::new(kind : Kind, generation : Int32) -> Node {
     cleanups: None,
     context: None,
     parking: None,
-    handle: false,
-    disposed: false,
-    failed: false,
   }
 }
 
@@ -167,20 +187,16 @@ fn Node::reset(self : Node, kind : Kind, generation : Int32) -> Unit {
   self.kind = kind
   self.generation = generation
   self.state = CLEAN
-  self.failed = false
-  self.lazy_eval = false
-  self.running = false
+  self.flags = 0
   self.track_cursor = 0
   self.run = None
   self.on_release = None
   self.updated_at = -1L
   self.queued_at = -1L
-  self.src_id.clear()
-  self.src_slot.clear()
+  self.src.clear()
   self.src_proj = None
-  self.src_seen = None
-  self.obs_id.clear()
-  self.obs_slot.clear()
+  self.seen_at = -1L
+  self.obs.clear()
   self.obs_proj = None
   self.owner = NONE
   self.owner_slot = -1
@@ -191,8 +207,76 @@ fn Node::reset(self : Node, kind : Kind, generation : Int32) -> Unit {
   self.cleanups = None
   self.context = None
   self.parking = None
-  self.handle = false
-  self.disposed = false
+}
+
+///|
+#inline
+fn Node::set_flag(self : Node, bit : Int32, value : Bool) -> Unit {
+  if value {
+    self.flags = self.flags | bit
+  } else {
+    self.flags = self.flags & bit.lnot()
+  }
+}
+
+///|
+#inline
+fn Node::is_lazy_eval(self : Node) -> Bool {
+  (self.flags & NODE_FLAG_LAZY_EVAL) != 0
+}
+
+///|
+#inline
+fn Node::set_lazy_eval(self : Node, value : Bool) -> Unit {
+  self.set_flag(NODE_FLAG_LAZY_EVAL, value)
+}
+
+///|
+#inline
+fn Node::is_running(self : Node) -> Bool {
+  (self.flags & NODE_FLAG_RUNNING) != 0
+}
+
+///|
+#inline
+fn Node::set_running(self : Node, value : Bool) -> Unit {
+  self.set_flag(NODE_FLAG_RUNNING, value)
+}
+
+///|
+#inline
+fn Node::is_handle(self : Node) -> Bool {
+  (self.flags & NODE_FLAG_HANDLE) != 0
+}
+
+///|
+#inline
+fn Node::set_handle(self : Node, value : Bool) -> Unit {
+  self.set_flag(NODE_FLAG_HANDLE, value)
+}
+
+///|
+#inline
+fn Node::is_disposed(self : Node) -> Bool {
+  (self.flags & NODE_FLAG_DISPOSED) != 0
+}
+
+///|
+#inline
+fn Node::set_disposed(self : Node, value : Bool) -> Unit {
+  self.set_flag(NODE_FLAG_DISPOSED, value)
+}
+
+///|
+#inline
+fn Node::is_failed(self : Node) -> Bool {
+  (self.flags & NODE_FLAG_FAILED) != 0
+}
+
+///|
+#inline
+fn Node::set_failed(self : Node, value : Bool) -> Unit {
+  self.set_flag(NODE_FLAG_FAILED, value)
 }
 
 ///|
@@ -202,19 +286,21 @@ fn Node::is_computation(self : Node) -> Bool {
 
 ///|
 fn Node::push_owned(self : Node, child : Int32, gen : Int32) -> Int32 {
+  let entry : NodeEntry = { id: child, gen, }
   match self.owned {
     Some(o) => {
-      o.push((child, gen))
+      o.push(entry)
       o.length() - 1
     }
     None => {
-      self.owned = Some([(child, gen)])
+      self.owned = Some([entry])
       0
     }
   }
 }
 
 ///|
+#owned(f)
 fn Node::push_cleanup(self : Node, f : () -> Unit) -> Unit {
   match self.cleanups {
     Some(cs) => cs.push(f)
@@ -225,6 +311,7 @@ fn Node::push_cleanup(self : Node, f : () -> Unit) -> Unit {
 ///|
 /// Snapshot of the active owner saved by `Topology::enter_owner` and restored by
 /// `Topology::leave_owner`.
+#valtype
 #derive(Eq, Debug)
 pub(all) struct SavedOwner {
   id : Int32
@@ -238,10 +325,12 @@ pub(all) struct SavedOwner {
 pub struct Topology {
   priv nodes : Array[Node]
   priv free : Array[Int32]
+  priv seen_stamp : Array[Int64]
+  priv mut next_seen_stamp : Int64
   priv mut listener : Int32
   priv mut owner : Int32
-  priv mut updates : Array[(Int32, Int32)]?
-  priv mut effects : Array[(Int32, Int32)]?
+  priv mut updates : Array[NodeEntry]?
+  priv mut effects : Array[NodeEntry]?
   priv mut exec : Int64
   priv mut runs : Int64
   priv failures : Array[(Int32, Error)]
@@ -249,7 +338,7 @@ pub struct Topology {
   priv mut parked_count : Int32
   priv dirty_stack : Array[Int32]
   priv ancestors_buf : Array[Int32]
-  priv queue_pool : Array[Array[(Int32, Int32)]]
+  priv queue_pool : Array[Array[NodeEntry]]
   priv mut on_schedule : (() -> Unit)?
   priv mut notified_in_round : Bool
   priv mut stats_evaluations : Int64

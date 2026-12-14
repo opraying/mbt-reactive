@@ -2,6 +2,8 @@
 
 ///|
 /// Structural name identifying a nominal memoization entry or namespace path.
+/// Acyclic: pure inductive immutable ADT with only Int32, String, and Name children.
+#unsafe_cycle_free
 #derive(Eq, Hash, Debug)
 pub(all) enum Name {
   Unit

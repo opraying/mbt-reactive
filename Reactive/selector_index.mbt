@@ -200,6 +200,7 @@ pub fn[K : Eq + Hash] SelectorIndex::set(
 
 ///|
 /// Transform the selected key in place with `f(current)`; returns whether it changed.
+#locals(f)
 pub fn[K : Eq + Hash] SelectorIndex::update(
   self : SelectorIndex[K],
   f : (K) -> K,

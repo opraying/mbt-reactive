@@ -5,6 +5,7 @@
 /// writes queue memos and effects until the outermost round completes; when
 /// `init` is `true`, newly created memos and render effects execute immediately
 /// while user effects wait for the end of the round.
+#locals(f)
 pub fn[R] Topology::run_updates(
   self : Topology,
   init : Bool,
@@ -62,14 +63,14 @@ fn Topology::complete_updates(self : Topology, wait : Bool) -> Unit {
       self.updates = Some(self.take_queue())
       self.effects = Some(self.take_queue())
       self.exec = @ReactiveKernel.epoch_next(self.exec)
-      for pair in user_batch {
-        let (e, gen) = pair
-        if self.live(e, gen) && self.nodes[e].kind == UserEffect {
-          self.nodes[e].queued_at = -1L
+      for entry in user_batch {
+        if self.live(entry.id, entry.gen) &&
+          self.nodes[entry.id].kind == UserEffect {
+          self.nodes[entry.id].queued_at = -1L
           if !self.count_run() {
             break
           }
-          self.run_top(e)
+          self.run_top(entry.id)
         }
       }
       self.recycle_queue(user_batch)
@@ -92,16 +93,16 @@ fn Topology::run_queued_updates(self : Topology) -> Unit {
   for ;; {
     match self.updates {
       Some(q) if i < q.length() => {
-        let (next, gen) = q[i]
+        let entry = q[i]
         i += 1
-        if !self.live(next, gen) {
+        if !self.live(entry.id, entry.gen) {
           continue
         }
-        self.nodes[next].queued_at = -1L
+        self.nodes[entry.id].queued_at = -1L
         if !self.count_run() {
           break
         }
-        self.run_top(next)
+        self.run_top(entry.id)
       }
       _ => break
     }
@@ -136,22 +137,21 @@ fn Topology::count_run(self : Topology) -> Bool {
 ///|
 fn Topology::run_render_effects(
   self : Topology,
-  effects : Array[(Int32, Int32)],
-  deferred_user : Array[(Int32, Int32)],
+  effects : Array[NodeEntry],
+  deferred_user : Array[NodeEntry],
 ) -> Unit {
-  for pair in effects {
-    let (e, gen) = pair
-    if !self.live(e, gen) {
+  for entry in effects {
+    if !self.live(entry.id, entry.gen) {
       continue
     }
-    self.nodes[e].queued_at = -1L
-    if self.nodes[e].kind == UserEffect {
-      deferred_user.push(pair)
+    self.nodes[entry.id].queued_at = -1L
+    if self.nodes[entry.id].kind == UserEffect {
+      deferred_user.push(entry)
     } else {
       if !self.count_run() {
         break
       }
-      self.run_top(e)
+      self.run_top(entry.id)
     }
   }
 }
@@ -159,13 +159,13 @@ fn Topology::run_render_effects(
 ///|
 fn Topology::run_top(self : Topology, id : Int32) -> Unit {
   let node = self.nodes[id]
-  if node.state == CLEAN || node.disposed || !node.is_computation() {
+  if node.state == CLEAN || node.is_disposed() || !node.is_computation() {
     return
   }
-  while self.nodes[id].state == PENDING && !self.nodes[id].disposed {
+  while self.nodes[id].state == PENDING && !self.nodes[id].is_disposed() {
     self.look_upstream(id, NONE)
   }
-  if self.nodes[id].state != STALE || self.nodes[id].disposed {
+  if self.nodes[id].state != STALE || self.nodes[id].is_disposed() {
     return
   }
   let n0 = self.nodes[id]
@@ -204,18 +204,18 @@ fn Topology::run_top(self : Topology, id : Int32) -> Unit {
   for i = top; i >= base; i = i - 1 {
     let a = buf[i]
     let n = self.nodes[a]
-    if n.disposed {
+    if n.is_disposed() {
       continue
     }
     match n.parking {
       Some(p) => {
         if is_node(p.guard_id) {
           let gn = self.nodes[p.guard_id]
-          if !gn.disposed && gn.state != CLEAN && gn.is_computation() {
+          if !gn.is_disposed() && gn.state != CLEAN && gn.is_computation() {
             self.run_top(p.guard_id)
           }
         }
-        if self.nodes[id].disposed {
+        if self.nodes[id].is_disposed() {
           return
         }
         if p.parked {
@@ -254,10 +254,10 @@ fn Topology::look_upstream(
   let mut i = 0
   for ;; {
     let n = self.nodes[id]
-    if n.disposed || n.state == STALE || i >= n.src_id.length() {
+    if n.is_disposed() || n.state == STALE || i >= n.src.length() {
       break
     }
-    let source = n.src_id[i]
+    let source = n.src[i].node
     i += 1
     let s = self.nodes[source]
     if s.kind != Memo {
@@ -273,17 +273,18 @@ fn Topology::look_upstream(
       }
     }
     if s.state == STALE {
-      if source != ignore_id && !s.running {
+      if source != ignore_id && !s.is_running() {
         self.run_top(source)
       }
     } else if s.state == PENDING {
-      while self.nodes[source].state == PENDING && !self.nodes[source].disposed {
+      while self.nodes[source].state == PENDING &&
+            !self.nodes[source].is_disposed() {
         self.look_upstream(source, ignore_id)
       }
       if self.nodes[source].state == STALE &&
-        !self.nodes[source].disposed &&
+        !self.nodes[source].is_disposed() &&
         source != ignore_id &&
-        !self.nodes[source].running {
+        !self.nodes[source].is_running() {
         self.run_top(source)
       }
     }
@@ -293,20 +294,17 @@ fn Topology::look_upstream(
 ///|
 fn Topology::clean_node_for_rerun(self : Topology, id : Int32) -> Unit {
   let n = self.nodes[id]
-  n.running = true
+  n.set_running(true)
   n.track_cursor = 0
-  match n.src_seen {
-    Some(seen) => seen.clear()
-    None => ()
-  }
+  n.seen_at = -1L
   self.drop_own_context(id)
   match self.nodes[id].owned {
     Some(owned) =>
       for ; owned.length() > 0; {
-        let (c, gen) = owned.unsafe_pop()
-        if self.live(c, gen) {
-          self.nodes[c].owner_slot = -1
-          self.dispose(c)
+        let entry = owned.unsafe_pop()
+        if self.live(entry.id, entry.gen) {
+          self.nodes[entry.id].owner_slot = -1
+          self.dispose(entry.id)
         }
       }
     None => ()
@@ -321,7 +319,7 @@ fn Topology::clean_node_for_rerun(self : Topology, id : Int32) -> Unit {
     }
     None => ()
   }
-  if !self.nodes[id].disposed {
+  if !self.nodes[id].is_disposed() {
     self.nodes[id].state = CLEAN
   }
 }
@@ -330,11 +328,11 @@ fn Topology::clean_node_for_rerun(self : Topology, id : Int32) -> Unit {
 /// Clean owned children/cleanups and re-execute computation node `id`.
 pub fn Topology::update_computation(self : Topology, id : Int32) -> Unit {
   let n = self.nodes[id]
-  if n.disposed || n.kind == Free {
+  if n.is_disposed() || n.kind == Free {
     return
   }
   self.clean_node_for_rerun(id)
-  if self.nodes[id].disposed || self.nodes[id].kind == Free {
+  if self.nodes[id].is_disposed() || self.nodes[id].kind == Free {
     return
   }
   self.run_computation(id, self.exec)
@@ -343,7 +341,7 @@ pub fn Topology::update_computation(self : Topology, id : Int32) -> Unit {
 ///|
 fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit {
   guard self.nodes[id].run is Some(run) else {
-    self.nodes[id].running = false
+    self.nodes[id].set_running(false)
     return
   }
   self.stats_evaluations = sat_inc(self.stats_evaluations)
@@ -355,16 +353,13 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
       self.listener = listener
       self.leave_owner(saved)
       let n = self.nodes[id]
-      n.running = false
-      match n.src_seen {
-        Some(seen) => seen.clear()
-        None => ()
-      }
+      n.set_running(false)
+      n.seen_at = -1L
     }
     run()
   }
   let n = self.nodes[id]
-  if !n.disposed {
+  if !n.is_disposed() {
     self.truncate_sources(id, n.track_cursor)
   }
   match result {
@@ -372,14 +367,14 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
       self.failures.push((id, e))
       if n.kind == Memo {
         n.state = CLEAN
-        n.failed = true
+        n.set_failed(true)
         match n.owned {
           Some(owned) =>
             for ; owned.length() > 0; {
-              let (c, gen) = owned.unsafe_pop()
-              if self.live(c, gen) {
-                self.nodes[c].owner_slot = -1
-                self.dispose(c)
+              let entry = owned.unsafe_pop()
+              if self.live(entry.id, entry.gen) {
+                self.nodes[entry.id].owner_slot = -1
+                self.dispose(entry.id)
               }
             }
           None => ()
@@ -387,9 +382,9 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
       }
       self.nodes[id].updated_at = time + 1L
     }
-    _ if n.disposed => ()
+    _ if n.is_disposed() => ()
     changed => {
-      n.failed = false
+      n.set_failed(false)
       if @ReactiveKernel.can_stamp_epoch(n.updated_at, time) {
         let notify = n.updated_at >= 0L && n.kind == Memo
         n.updated_at = time
@@ -405,25 +400,29 @@ fn Topology::run_computation(self : Topology, id : Int32, time : Int64) -> Unit 
 /// Mark downstream observers of source node `id` dirty (pruning unchanged
 /// projection edges) and flush updates/effects at the end of the round.
 pub fn Topology::notify(self : Topology, id : Int32) -> Unit {
-  if self.nodes[id].obs_id.length() == 0 {
+  if self.nodes[id].obs.length() == 0 {
     return
   }
   self.run_updates(false, () => {
     let mut i = 0
-    while i < self.nodes[id].obs_id.length() {
+    while i < self.nodes[id].obs.length() {
       let s = self.nodes[id]
-      let o = s.obs_id[i]
-      let back_slot = s.obs_slot[i]
+      let edge = s.obs[i]
+      let o = edge.node
+      let back_slot = edge.back_slot
       let proj = match s.obs_proj {
         Some(op) => op[i]
         None => None
       }
       i += 1
       let on = self.nodes[o]
-      if on.disposed {
+      if on.is_disposed() {
         continue
       }
-      if on.running && back_slot >= on.track_cursor {
+      if on.is_running() && back_slot >= on.track_cursor {
+        continue
+      }
+      if on.state == STALE && on.queued_at == self.exec {
         continue
       }
       match proj {
@@ -442,13 +441,13 @@ pub fn Topology::notify(self : Topology, id : Int32) -> Unit {
       let decision = @ReactiveKernel.notify_decision(
         on.state,
         on.kind == Memo,
-        on.lazy_eval,
-        on.disposed,
+        on.is_lazy_eval(),
+        on.is_disposed(),
         on.queued_at == self.exec,
       )
       if decision.propagate {
         self.stats_dirtyings = sat_inc(self.stats_dirtyings)
-        if on.obs_id.length() > 0 {
+        if on.obs.length() > 0 {
           self.mark_downstream(o)
         }
       }
@@ -472,11 +471,11 @@ pub fn Topology::ensure_memo(
   check_cycle : Bool,
 ) -> Bool {
   let n = self.nodes[id]
-  if n.kind == Memo && !n.disposed {
-    if check_cycle && n.running {
+  if n.kind == Memo && !n.is_disposed() {
+    if check_cycle && n.is_running() {
       return false
     }
-    if @ReactiveKernel.memo_cache_hit(n.state, n.failed) {
+    if @ReactiveKernel.memo_cache_hit(n.state, n.is_failed()) {
       self.stats_cache_hits = sat_inc(self.stats_cache_hits)
       return true
     }
@@ -489,7 +488,7 @@ pub fn Topology::ensure_memo(
         None => ()
       }
     }
-    if n.state == STALE || n.failed {
+    if n.state == STALE || n.is_failed() {
       self.run_updates(false, () => self.update_computation(id))
     } else {
       let updates = self.updates
@@ -499,14 +498,14 @@ pub fn Topology::ensure_memo(
           self.updates = updates
         }
         self.run_updates(false, () => {
-          while self.nodes[id].state == PENDING && !self.nodes[id].disposed {
+          while self.nodes[id].state == PENDING && !self.nodes[id].is_disposed() {
             self.look_upstream(id, NONE)
           }
         })
       }
-      if self.nodes[id].state == STALE && !self.nodes[id].disposed {
+      if self.nodes[id].state == STALE && !self.nodes[id].is_disposed() {
         self.run_updates(false, () => self.update_computation(id))
-      } else if !self.nodes[id].disposed && self.nodes[id].state == CLEAN {
+      } else if !self.nodes[id].is_disposed() && self.nodes[id].state == CLEAN {
         self.stats_cache_hits = sat_inc(self.stats_cache_hits)
       }
     }
@@ -525,12 +524,12 @@ pub fn Topology::ensure_memo_cycle(self : Topology, id : Int32) -> Bool {
 /// if a recursive cycle is detected (without recording a self-edge).
 pub fn Topology::read_cycle(self : Topology, id : Int32) -> Bool {
   if !self.ensure_memo(id, true) {
-    if !self.nodes[id].disposed && self.listener != id {
+    if !self.nodes[id].is_disposed() && self.listener != id {
       self.track(id)
     }
     return false
   }
-  if !self.nodes[id].disposed {
+  if !self.nodes[id].is_disposed() {
     self.track(id)
   }
   true
@@ -538,9 +537,19 @@ pub fn Topology::read_cycle(self : Topology, id : Int32) -> Bool {
 
 ///|
 /// Bring node `id` up to date (if it is a memo) and track it in the active listener.
+#inline
 pub fn Topology::read(self : Topology, id : Int32) -> Unit {
-  ignore(self.ensure_memo(id, false))
-  if !self.nodes[id].disposed {
+  let n = self.nodes[id]
+  if n.is_disposed() {
+    return
+  }
+  if n.kind == Memo {
+    ignore(self.ensure_memo(id, false))
+    if self.nodes[id].is_disposed() {
+      return
+    }
+  }
+  if self.listener >= 0 {
     self.track(id)
   }
 }
@@ -554,7 +563,7 @@ pub fn Topology::read_select(
   differs : () -> Bool,
 ) -> Unit {
   ignore(self.ensure_memo(id, false))
-  if !self.nodes[id].disposed {
+  if !self.nodes[id].is_disposed() {
     self.track_projected(id, differs)
   }
 }
@@ -565,10 +574,10 @@ fn Topology::clean_node(self : Topology, id : Int32) -> Unit {
   match self.nodes[id].owned {
     Some(owned) =>
       for ; owned.length() > 0; {
-        let (c, gen) = owned.unsafe_pop()
-        if self.live(c, gen) {
-          self.nodes[c].owner_slot = -1
-          self.dispose(c)
+        let entry = owned.unsafe_pop()
+        if self.live(entry.id, entry.gen) {
+          self.nodes[entry.id].owner_slot = -1
+          self.dispose(entry.id)
         }
       }
     None => ()
@@ -590,22 +599,22 @@ fn Topology::clean_node(self : Topology, id : Int32) -> Unit {
 /// Dispose node `id`, cascading LIFO cleanups and child disposal, unlinking
 /// edges, and releasing its arena slot unless held by an external handle.
 pub fn Topology::dispose(self : Topology, id : Int32) -> Unit {
-  if !is_node(id) || self.nodes[id].disposed {
+  if !is_node(id) || self.nodes[id].is_disposed() {
     return
   }
-  self.nodes[id].disposed = true
+  self.nodes[id].set_disposed(true)
   self.stats_disposals = sat_inc(self.stats_disposals)
   self.detach_from_owner(id)
   if self.owner == id {
     self.owner = DISPOSED
   }
-  self.nodes[id].running = false
+  self.nodes[id].set_running(false)
   self.clean_node(id)
   self.unlink_observers(id)
   self.clear_parking(id)
   let n = self.nodes[id]
   n.state = CLEAN
-  if n.handle {
+  if n.is_handle() {
     self.drop_run(id)
     self.drop_context(id)
   } else {
@@ -625,8 +634,8 @@ pub fn Topology::lazy_memo_node(
   let gone = self.owner == DISPOSED
   let id = self.computation(Memo, run, on_release)
   let n = self.nodes[id]
-  n.lazy_eval = true
-  n.handle = handle
+  n.set_lazy_eval(true)
+  n.set_handle(handle)
   if gone {
     self.dispose(id)
   }
@@ -643,7 +652,7 @@ pub fn Topology::memo_node(
 ) -> Int32 {
   let gone = self.owner == DISPOSED
   let id = self.computation(Memo, run, on_release)
-  self.nodes[id].handle = handle
+  self.nodes[id].set_handle(handle)
   if gone {
     self.dispose(id)
   } else {
@@ -678,6 +687,7 @@ pub fn Topology::effect_node(
 
 ///|
 /// Run `f` without dependency tracking, restoring the active listener on exit or raise.
+#locals(f)
 pub fn[R] Topology::untrack(self : Topology, f : () -> R raise?) -> R raise? {
   let listener = self.set_listener(NONE)
   defer {

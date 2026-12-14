@@ -29,6 +29,7 @@ pub fn[T] Redacted::expose(self : Redacted[T]) -> T {
 ///|
 /// Transform the inner secret via `f` without storing an implicit copy
 /// (auditable via grep for `.expose`).
+#locals(f)
 pub fn[T, U] Redacted::expose_map(self : Redacted[T], f : (T) -> U) -> U {
   f(self.inner)
 }

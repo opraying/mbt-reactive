@@ -11,6 +11,7 @@ pub const GEN_MAX : Int32 = 2147483647
 ///|
 /// Saturating increment of a non-negative `Int64` telemetry counter:
 /// increases by `1` below `COUNTER_MAX` and is absorbed at `COUNTER_MAX`.
+#inline
 pub fn counter_sat_inc(
   value : Int64,
 ) -> Int64 where {
@@ -30,6 +31,7 @@ pub fn counter_sat_inc(
 ///|
 /// Advance a topology epoch (`exec`) by one: strictly monotone, never wraps
 /// for inputs below `COUNTER_MAX`.
+#inline
 pub fn epoch_next(
   epoch : Int64,
 ) -> Int64 where {
@@ -44,6 +46,7 @@ pub fn epoch_next(
 ///|
 /// Whether a memo that last stamped `updated_at` may be re-stamped at `time`
 /// (the `updated_at <= time` guard suppressing stale notifications).
+#inline
 pub fn can_stamp_epoch(
   updated_at : Int64,
   time : Int64,
@@ -56,6 +59,7 @@ pub fn can_stamp_epoch(
 ///|
 /// Next arena generation for a reused slot: `gen + 1`, wrapping to `1` at or
 /// beyond `GEN_MAX` or below `1` so a recycled slot never reuses generation `0`.
+#inline
 pub fn generation_next(
   gen : Int32,
 ) -> Int32 where {
@@ -75,6 +79,7 @@ pub fn generation_next(
 
 ///|
 /// Bump a monotonic `Int32` version (for example `PathNode::version`) by one.
+#inline
 pub fn version_bump(
   version : Int32,
 ) -> Int32 where {
@@ -92,6 +97,7 @@ pub const DEPTH_MAX : Int32 = 1000000
 
 ///|
 /// Enter one nesting level of a batch/untracked counter (`depth + 1`).
+#inline
 pub fn depth_inc(
   depth : Int32,
 ) -> Int32 where {
@@ -107,6 +113,7 @@ pub fn depth_inc(
 ///|
 /// Leave one nesting level of a batch/untracked counter, saturating at `0`
 /// so the counter can never underflow below zero.
+#inline
 pub fn depth_dec_saturating(
   depth : Int32,
 ) -> Int32 where {
@@ -124,6 +131,7 @@ pub fn depth_dec_saturating(
 
 ///|
 /// Whether a batch must flush now: exactly when the nesting depth is `0`.
+#inline
 pub fn should_flush_at_zero(
   depth : Int32,
 ) -> Bool where {

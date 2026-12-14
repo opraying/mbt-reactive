@@ -33,9 +33,17 @@ pub fn[T] IncrList::from_array(values : ArrayView[T]) -> IncrList[T] {
 /// Demand at most `limit` elements (e.g. a virtualized viewport window), or the
 /// entire list when omitted. Unviewed named tails remain completely lazy.
 pub fn[T] IncrList::to_array(self : IncrList[T], limit? : Int32) -> Array[T] {
-  let result : Array[T] = []
+  let result : Array[T] = match limit {
+    Some(k) => Array(capacity=k.max(0).min(1024))
+    None => []
+  }
+  let has_limit = limit is Some(_)
+  let max_len = match limit {
+    Some(k) => k
+    None => 0
+  }
   let mut rest = self
-  while limit is None || result.length() < limit.unwrap() {
+  while !has_limit || result.length() < max_len {
     match rest {
       Nil => break
       Cons(value, tail) => {

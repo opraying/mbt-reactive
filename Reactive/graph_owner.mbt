@@ -94,6 +94,7 @@ pub fn[R] Graph::untrack(self : Graph, f : () -> R raise?) -> R raise? {
 ///|
 /// Run `f` completely detached from any active owner or observer so allocated
 /// signals live with the graph instead of an incidental enclosing component.
+#locals(f)
 pub fn[R] Graph::unowned(self : Graph, f : () -> R raise?) -> R raise? {
   let saved = self.topo.enter_owner(@ReactiveTopology.NONE)
   let prev_listener = self.topo.set_listener(@ReactiveTopology.NONE)
@@ -106,6 +107,7 @@ pub fn[R] Graph::unowned(self : Graph, f : () -> R raise?) -> R raise? {
 
 ///|
 /// Handle to a reactive ownership scope (root, child scope, effect, or memo).
+#valtype
 pub struct Owner {
   priv topo : @ReactiveTopology.Topology
   priv id : Int32
@@ -336,7 +338,7 @@ fn alloc_context_key_id() -> Int32 {
 /// Recycles released slot ids so long-lived apps never exhaust slot counters.
 pub struct ContextKey[T] {
   priv id : Int32
-  priv values : Map[Int32, T]
+  priv values : Array[T?]
   priv free_slots : Array[Int32]
   priv mut next_slot : Int32
   priv default : T?
@@ -347,7 +349,7 @@ pub struct ContextKey[T] {
 pub fn[T] ContextKey::new(default? : T) -> ContextKey[T] {
   {
     id: alloc_context_key_id(),
-    values: Map([]),
+    values: [],
     free_slots: [],
     next_slot: 1,
     default,
@@ -358,6 +360,9 @@ pub fn[T] ContextKey::new(default? : T) -> ContextKey[T] {
 /// Bind `value` for `key` on the current owner (visible to descendants).
 /// Returns `false` when no live owner is active.
 pub fn[T] Graph::provide(self : Graph, key : ContextKey[T], value : T) -> Bool {
+  if !self.topo.has_owner() {
+    return false
+  }
   let slot = match key.free_slots.pop() {
     Some(reused) => reused
     None => {
@@ -366,11 +371,21 @@ pub fn[T] Graph::provide(self : Graph, key : ContextKey[T], value : T) -> Bool {
       s
     }
   }
-  key.values[slot] = value
-  self.topo.provide_frame(key.id, slot, () => {
-    key.values.remove(slot)
+  let idx = slot - 1
+  if idx == key.values.length() {
+    key.values.push(Some(value))
+  } else {
+    key.values[idx] = Some(value)
+  }
+  let ok = self.topo.provide_frame(key.id, slot, () => {
+    key.values[idx] = None
     key.free_slots.push(slot)
   })
+  if !ok {
+    key.values[idx] = None
+    key.free_slots.push(slot)
+  }
+  ok
 }
 
 ///|
@@ -378,7 +393,14 @@ pub fn[T] Graph::provide(self : Graph, key : ContextKey[T], value : T) -> Bool {
 /// falling back to `key`'s default if provided.
 pub fn[T] Graph::use_context(self : Graph, key : ContextKey[T]) -> T? {
   match self.topo.lookup_frame(key.id) {
-    Some(slot) => key.values.get(slot)
+    Some(slot) => {
+      let idx = slot - 1
+      if idx >= 0 && idx < key.values.length() {
+        key.values[idx]
+      } else {
+        None
+      }
+    }
     None => key.default
   }
 }

@@ -48,6 +48,8 @@ pub extend ProjectionChange with Debug::{to_repr}
 
 ///|
 /// Telemetry counters for verifying incremental maintenance vs full rebuilds.
+/// Acyclic: holds only Int64 and Int32 scalar fields.
+#unsafe_cycle_free
 #derive(Eq, Debug)
 pub struct ProjectionStats {
   predicate_evals : Int64
@@ -231,10 +233,17 @@ fn[T, K] ProjectedList::eval_predicate(
 }
 
 ///|
+#valtype
+priv struct EvalKeyResult[K] {
+  key : K?
+  valid : Bool
+}
+
+///|
 fn[T, K] ProjectedList::eval_key(
   self : ProjectedList[T, K],
   item : T,
-) -> (K?, Bool) {
+) -> EvalKeyResult[K] {
   match self.key_fn {
     Some(kf) => {
       self.key_evals += 1L
@@ -243,9 +252,9 @@ fn[T, K] ProjectedList::eval_key(
         Some(check) => check(k)
         None => true
       }
-      (Some(k), valid)
+      { key: Some(k), valid, }
     }
-    None => (None, true)
+    None => { key: None, valid: true, }
   }
 }
 
@@ -327,9 +336,14 @@ fn[T, K] ProjectedList::emit(
   if !changes.is_empty() {
     ignore(self.version_sig.update(v => v + 1))
     if !self.listeners.is_empty() {
-      let snapshot = self.listeners.copy()
-      for entry in snapshot {
-        (entry.1)(changes)
+      let list = self.listeners
+      if list.length() == 1 {
+        (list[0].1)(changes)
+      } else {
+        let snapshot = list.copy()
+        for entry in snapshot {
+          (entry.1)(changes)
+        }
       }
     }
   }
@@ -352,8 +366,8 @@ fn[T, K] ProjectedList::rebuild_internal(
     self.included.push(inc)
     if has_sort {
       if inc {
-        let (k, _) = self.eval_key(item)
-        self.sort_keys.push(k)
+        let res = self.eval_key(item)
+        self.sort_keys.push(res.key)
       } else {
         self.sort_keys.push(None)
       }
@@ -410,6 +424,7 @@ pub fn[T, K] ProjectedList::set_sort_by(
 
 ///|
 /// Incrementally insert `item` at source index `index` (clamped to `[0, source_len]`).
+#owned(item)
 pub fn[T, K] ProjectedList::insert(
   self : ProjectedList[T, K],
   index : Int32,
@@ -419,35 +434,43 @@ pub fn[T, K] ProjectedList::insert(
   let at = if index < 0 { 0 } else if index > n { n } else { index }
   let inc = self.eval_predicate(item)
   let has_sort = self.cmp is Some(_)
-  let (key_opt, key_valid) = if has_sort && inc {
+  let key_res : EvalKeyResult[K] = if has_sort && inc {
     self.eval_key(item)
   } else {
-    (None, true)
+    { key: None, valid: true, }
   }
   self.source.insert(at, item)
   self.included.insert(at, inc)
   if has_sort {
-    self.sort_keys.insert(at, key_opt)
+    self.sort_keys.insert(at, key_res.key)
   }
-  if !key_valid {
+  if !key_res.valid {
     return self.rebuild_internal(notify=true)
   }
-  for i in 0..<self.positions.length() {
-    if self.positions[i] >= at {
-      self.positions[i] = self.positions[i] + 1
+  if at < n {
+    for i in 0..<self.positions.length() {
+      if self.positions[i] >= at {
+        self.positions[i] = self.positions[i] + 1
+      }
     }
   }
   self.incremental_ops += 1L
   if !inc {
     return self.emit([])
   }
-  let out_idx = self.lower_bound(at, key_opt)
+  if !has_sort && at == n {
+    let out_idx = self.positions.length()
+    self.positions.push(at)
+    return self.emit([Inserted(out_idx, item)])
+  }
+  let out_idx = self.lower_bound(at, key_res.key)
   self.positions.insert(out_idx, at)
   self.emit([Inserted(out_idx, item)])
 }
 
 ///|
 /// Append `item` to the end of the source list and incrementally maintain the projection.
+#owned(item)
 pub fn[T, K] ProjectedList::push(
   self : ProjectedList[T, K],
   item : T,
@@ -499,6 +522,7 @@ pub fn[T, K] ProjectedList::remove(
 
 ///|
 /// Incrementally update the item at source index `index`.
+#owned(item)
 pub fn[T, K] ProjectedList::update(
   self : ProjectedList[T, K],
   index : Int32,
@@ -517,20 +541,20 @@ pub fn[T, K] ProjectedList::update(
     return self.emit([])
   }
   if !was_inc && now_inc {
-    let (new_key, key_valid) = if has_sort {
+    let key_res : EvalKeyResult[K] = if has_sort {
       self.eval_key(item)
     } else {
-      (None, true)
+      { key: None, valid: true, }
     }
     self.source[index] = item
     self.included[index] = true
     if has_sort {
-      self.sort_keys[index] = new_key
+      self.sort_keys[index] = key_res.key
     }
-    if !key_valid {
+    if !key_res.valid {
       return self.rebuild_internal(notify=true)
     }
-    let out_idx = self.lower_bound(index, new_key)
+    let out_idx = self.lower_bound(index, key_res.key)
     self.positions.insert(out_idx, index)
     return self.emit([Inserted(out_idx, item)])
   }
@@ -560,8 +584,9 @@ pub fn[T, K] ProjectedList::update(
     return self.rebuild_internal(notify=true)
   }
   let old_key = self.sort_keys[index]
-  let (new_key, key_valid) = self.eval_key(item)
-  if !key_valid {
+  let key_res = self.eval_key(item)
+  let new_key = key_res.key
+  if !key_res.valid {
     self.source[index] = item
     return self.rebuild_internal(notify=true)
   }
@@ -673,6 +698,7 @@ pub fn[T, K] ProjectedList::replace_all(
 
 ///|
 /// Apply a typed `ListOp[T]` to this projection.
+#owned(op)
 pub fn[T, K] ProjectedList::apply(
   self : ProjectedList[T, K],
   op : ListOp[T],

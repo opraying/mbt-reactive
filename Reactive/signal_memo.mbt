@@ -23,19 +23,44 @@ pub struct Signal[T] {
 }
 
 ///|
+#inline(never)
+fn[T] abort_reactive(msg : String) -> T {
+  abort(msg)
+}
+
+///|
+#inline(never)
+fn Graph::record_signal_change(self : Graph, id : Int32) -> Unit {
+  ignore(self.causal.record_consequence(StateChange, label="signal#\{id}"))
+}
+
+///|
+fn[T] Graph::unowned_signal_with(
+  self : Graph,
+  value : T,
+  same : (T, T) -> Bool,
+) -> Signal[T] {
+  let saved = self.topo.enter_owner(@ReactiveTopology.NONE)
+  let prev_listener = self.topo.set_listener(@ReactiveTopology.NONE)
+  defer {
+    self.topo.leave_owner(saved)
+    ignore(self.topo.set_listener(prev_listener))
+  }
+  self.signal_with(value, same~)
+}
+
+///|
 /// Create a standalone unowned `Signal[T]` on `Graph::default_graph()` using `Eq`.
 /// Because standalone signals are created unowned, they are never accidentally
 /// disposed when constructed inside a transient component render.
 pub fn[T : Eq] Signal::new(value : T) -> Signal[T] {
-  let g = Graph::default_graph()
-  g.unowned(() => g.signal(value))
+  Graph::default_graph().unowned_signal_with(value, (a, b) => a == b)
 }
 
 ///|
 /// Create a standalone unowned `Signal[T]` on `Graph::default_graph()` with custom equality `same`.
 pub fn[T] Signal::new_with(value : T, same~ : (T, T) -> Bool) -> Signal[T] {
-  let g = Graph::default_graph()
-  g.unowned(() => g.signal_with(value, same~))
+  Graph::default_graph().unowned_signal_with(value, same)
 }
 
 ///|
@@ -46,6 +71,7 @@ pub fn[T : Eq] Graph::signal(self : Graph, value : T) -> Signal[T] {
 
 ///|
 /// Create a `Signal[T]` owned by the current owner on `self` with custom equality `same`.
+#owned(value, same)
 pub fn[T] Graph::signal_with(
   self : Graph,
   value : T,
@@ -81,9 +107,10 @@ pub fn[T] Signal::try_get(self : Signal[T]) -> T? {
 
 ///|
 /// Read and track the signal value. Aborts if its owner was disposed.
+#inline
 pub fn[T] Signal::get(self : Signal[T]) -> T {
   if !self.is_live() {
-    abort("signal read after its owner was disposed")
+    abort_reactive("signal read after its owner was disposed")
   }
   self.graph.check_read_guard(self.id, "Signal::get")
   self.graph.topo.read(self.id)
@@ -92,32 +119,32 @@ pub fn[T] Signal::get(self : Signal[T]) -> T {
 
 ///|
 /// Read the current signal value without tracking a reactive dependency.
+#inline
 pub fn[T] Signal::peek(self : Signal[T]) -> T {
   self.value
 }
 
 ///|
 /// Write `next` to the signal; returns `false` if equal or already disposed.
+#owned(next)
 pub fn[T] Signal::try_set(self : Signal[T], next : T) -> Bool {
   if !self.is_live() || (self.same)(self.value, next) {
     return false
   }
   self.value = next
   if self.graph.causal.is_enabled() {
-    ignore(
-      self.graph.causal.record_consequence(
-        StateChange,
-        label="signal#\{self.id}",
-      ),
-    )
+    self.graph.record_signal_change(self.id)
   }
   match self.listeners {
-    Some(list) if !list.is_empty() => {
-      let snapshot = list.copy()
-      for entry in snapshot {
-        (entry.1)(next)
+    Some(list) if !list.is_empty() =>
+      if list.length() == 1 {
+        (list[0].1)(next)
+      } else {
+        let snapshot = list.copy()
+        for entry in snapshot {
+          (entry.1)(next)
+        }
       }
-    }
     _ => ()
   }
   self.graph.topo.notify(self.id)
@@ -128,15 +155,18 @@ pub fn[T] Signal::try_set(self : Signal[T], next : T) -> Bool {
 ///|
 /// Write `next` to the signal; returns whether the value changed.
 /// Aborts if its owner was disposed.
+#inline
+#owned(next)
 pub fn[T] Signal::set(self : Signal[T], next : T) -> Bool {
   if !self.is_live() {
-    abort("signal written after its owner was disposed")
+    abort_reactive("signal written after its owner was disposed")
   }
   self.try_set(next)
 }
 
 ///|
 /// Transform the signal in place with `f(current)`; returns whether it changed.
+#locals(f)
 pub fn[T] Signal::update(self : Signal[T], f : (T) -> T) -> Bool {
   self.set(f(self.value))
 }
@@ -325,6 +355,7 @@ pub fn[T] Graph::try_memo_with(
 
 ///|
 /// Read the up-to-date memoized value and track a dependency in the active observer.
+#inline
 pub fn[T] Memo::get(self : Memo[T]) -> T {
   self.graph.check_read_guard(self.id, "Memo::get")
   if self.graph.topo.live(self.id, self.generation) {
@@ -332,12 +363,13 @@ pub fn[T] Memo::get(self : Memo[T]) -> T {
   }
   match self.value {
     Some(v) => v
-    None => abort("memo read before it produced a value")
+    None => abort_reactive("memo read before it produced a value")
   }
 }
 
 ///|
 /// Read the last cached value without updating or tracking (`None` if initial run failed).
+#inline
 pub fn[T] Memo::peek(self : Memo[T]) -> T? {
   self.value
 }
@@ -452,6 +484,7 @@ pub fn[T] ReadSignal::from_fn(
 
 ///|
 /// Read the current value, tracking dependencies in the active observer.
+#inline
 pub fn[T] ReadSignal::get(self : ReadSignal[T]) -> T {
   (self.read_fn)()
 }

@@ -6,18 +6,26 @@
 pub type Computed[T] = Memo[T]
 
 ///|
+priv enum ContextSlot[T] {
+  Empty
+  Const(T)
+  Dynamic(Memo[T])
+}
+
+///|
 /// Statically typed tree-scoped reactive context key.
 ///
-/// Providers mount a memoized `Computed[T]` scoped to an `Owner` frame with no
-/// global revision signal, so nested overrides never wake sibling subtrees,
-/// upstream updates evaluate the provider computation once across any number of
-/// consumers (respecting custom `same`), and `Owner::dispose()` frees provider
-/// slots automatically.
+/// Providers mount a memoized `Computed[T]` (or zero-node constant slot for
+/// `provide_value`) scoped to an `Owner` frame with no global revision signal,
+/// so nested overrides never wake sibling subtrees, upstream updates evaluate
+/// the provider computation once across any number of consumers (respecting
+/// custom `same`), and `Owner::dispose()` frees provider slots automatically.
 pub struct Context[T] {
   priv id : Int32
-  priv values : Map[Int32, Memo[T]]
+  priv values : Array[ContextSlot[T]]
   priv free_slots : Array[Int32]
   priv mut next_slot : Int32
+  priv mut live_count : Int32
   priv default_fn : () -> T
   priv same : ((T, T) -> Bool)?
 }
@@ -31,9 +39,10 @@ pub fn[T] Context::new(
 ) -> Context[T] {
   {
     id: alloc_context_key_id(),
-    values: Map([]),
+    values: [],
     free_slots: [],
     next_slot: 1,
+    live_count: 0,
     default_fn,
     same,
   }
@@ -54,7 +63,7 @@ pub fn[T] Context::id(self : Context[T]) -> Int32 {
 ///|
 /// Return the number of currently live provider slots bound to this `Context[T]`.
 pub fn[T] Context::active_providers(self : Context[T]) -> Int32 {
-  self.values.length()
+  self.live_count
 }
 
 ///|
@@ -67,6 +76,48 @@ pub fn[T] Context::free_slot_count(self : Context[T]) -> Int32 {
 /// Return the high-water mark of provider slots ever allocated for this `Context[T]`.
 pub fn[T] Context::slot_capacity(self : Context[T]) -> Int32 {
   self.next_slot - 1
+}
+
+///|
+fn[T] Context::alloc_slot(self : Context[T]) -> Int32 {
+  match self.free_slots.pop() {
+    Some(reused) => reused
+    None => {
+      let s = self.next_slot
+      self.next_slot += 1
+      s
+    }
+  }
+}
+
+///|
+fn[T] Context::set_slot(
+  self : Context[T],
+  slot : Int32,
+  entry : ContextSlot[T],
+) -> Unit {
+  let idx = slot - 1
+  if idx == self.values.length() {
+    self.values.push(entry)
+  } else {
+    self.values[idx] = entry
+  }
+}
+
+///|
+fn[T] Context::release_slot(
+  self : Context[T],
+  topo : @ReactiveTopology.Topology,
+  slot : Int32,
+) -> Unit {
+  let idx = slot - 1
+  match self.values[idx] {
+    Dynamic(m) if topo.live(m.id, m.generation) => topo.dispose(m.id)
+    _ => ()
+  }
+  self.values[idx] = Empty
+  self.live_count -= 1
+  self.free_slots.push(slot)
 }
 
 ///|
@@ -92,20 +143,16 @@ pub fn[T] Graph::provide_context_computed(
   // Create the provider memo before pushing the frame onto the active owner so
   // nested overrides calling `read_context(ctx)` resolve the outer provider.
   let memo = self.memo_with(compute, same~)
-  let slot = match ctx.free_slots.pop() {
-    Some(reused) => reused
-    None => {
-      let s = ctx.next_slot
-      ctx.next_slot += 1
-      s
-    }
-  }
-  ctx.values[slot] = memo
+  let slot = ctx.alloc_slot()
+  ctx.set_slot(slot, Dynamic(memo))
+  ctx.live_count += 1
   let ok = self.topo.provide_frame(ctx.id, slot, () => {
-    ctx.values.remove(slot)
-    ctx.free_slots.push(slot)
+    ctx.release_slot(self.topo, slot)
   })
   if !ok {
+    ctx.values[slot - 1] = Empty
+    ctx.live_count -= 1
+    ctx.free_slots.push(slot)
     if self.topo.live(memo.id, memo.generation) {
       self.topo.dispose(memo.id)
     }
@@ -133,7 +180,40 @@ pub fn[T] Graph::provide_context_value(
   ctx : Context[T],
   value : T,
 ) -> Bool {
-  self.provide_context(ctx, () => value)
+  if !self.topo.has_owner() {
+    return false
+  }
+  let slot = ctx.alloc_slot()
+  ctx.set_slot(slot, Const(value))
+  ctx.live_count += 1
+  let ok = self.topo.provide_frame(ctx.id, slot, () => {
+    ctx.release_slot(self.topo, slot)
+  })
+  if !ok {
+    ctx.values[slot - 1] = Empty
+    ctx.live_count -= 1
+    ctx.free_slots.push(slot)
+    return false
+  }
+  true
+}
+
+///|
+fn[T] Graph::lookup_context_slot(
+  self : Graph,
+  ctx : Context[T],
+) -> ContextSlot[T] {
+  match self.topo.lookup_frame(ctx.id) {
+    Some(slot) => {
+      let idx = slot - 1
+      if idx >= 0 && idx < ctx.values.length() {
+        ctx.values[idx]
+      } else {
+        Empty
+      }
+    }
+    None => Empty
+  }
 }
 
 ///|
@@ -144,11 +224,30 @@ pub fn[T] Graph::context_computed(
   ctx : Context[T],
 ) -> Computed[T]? {
   match self.topo.lookup_frame(ctx.id) {
-    Some(slot) =>
-      match ctx.values.get(slot) {
-        Some(memo) if self.topo.live(memo.id, memo.generation) => Some(memo)
-        _ => None
+    Some(slot) => {
+      let idx = slot - 1
+      if idx < 0 || idx >= ctx.values.length() {
+        return None
       }
+      match ctx.values[idx] {
+        Dynamic(memo) =>
+          if self.topo.live(memo.id, memo.generation) {
+            Some(memo)
+          } else {
+            None
+          }
+        Const(value) => {
+          let same = match ctx.same {
+            Some(eq) => eq
+            None => (_, _) => false
+          }
+          let memo = self.unowned(() => self.memo_with(() => value, same~))
+          ctx.values[idx] = Dynamic(memo)
+          Some(memo)
+        }
+        Empty => None
+      }
+    }
     None => None
   }
 }
@@ -156,7 +255,11 @@ pub fn[T] Graph::context_computed(
 ///|
 /// Return whether a live provider for `ctx` exists in the current `Owner` chain.
 pub fn[T] Graph::has_context(self : Graph, ctx : Context[T]) -> Bool {
-  self.context_computed(ctx) is Some(_)
+  match self.lookup_context_slot(ctx) {
+    Const(_) => true
+    Dynamic(memo) => self.topo.live(memo.id, memo.generation)
+    Empty => false
+  }
 }
 
 ///|
@@ -164,18 +267,30 @@ pub fn[T] Graph::has_context(self : Graph, ctx : Context[T]) -> Bool {
 /// the active observer to the provider's `Computed[T]` (or calling `default_fn()`
 /// when no provider is active).
 pub fn[T] Graph::read_context(self : Graph, ctx : Context[T]) -> T {
-  match self.context_computed(ctx) {
-    Some(memo) => memo.get()
-    None => (ctx.default_fn)()
+  match self.lookup_context_slot(ctx) {
+    Const(value) => value
+    Dynamic(memo) =>
+      if self.topo.live(memo.id, memo.generation) {
+        memo.get()
+      } else {
+        (ctx.default_fn)()
+      }
+    Empty => (ctx.default_fn)()
   }
 }
 
 ///|
 /// Read the current value of `ctx` without tracking a reactive dependency.
 pub fn[T] Graph::peek_context(self : Graph, ctx : Context[T]) -> T {
-  match self.context_computed(ctx) {
-    Some(memo) => self.untrack(() => memo.get())
-    None => (ctx.default_fn)()
+  match self.lookup_context_slot(ctx) {
+    Const(value) => value
+    Dynamic(memo) =>
+      if self.topo.live(memo.id, memo.generation) {
+        self.untrack(() => memo.get())
+      } else {
+        (ctx.default_fn)()
+      }
+    Empty => (ctx.default_fn)()
   }
 }
 

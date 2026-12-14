@@ -122,6 +122,8 @@ pub impl Show for CausalEventKind with fn output(self, logger) {
 
 ///|
 /// Single causal record stored inside a bounded `CausalRing`.
+/// Acyclic: holds only scalars, CauseId, CausalEventKind, and immutable String.
+#unsafe_cycle_free
 #derive(Eq, Debug)
 pub(all) struct CausalEntry {
   seq : Int64
@@ -147,7 +149,7 @@ pub extend CausalEntry with Debug::{to_repr}
 pub struct CausalRing {
   priv mut enabled : Bool
   priv capacity : Int32
-  priv entries : Array[CausalEntry?]
+  priv entries : Array[CausalEntry]
   priv mut head : Int32
   priv mut count : Int32
   priv mut next_seq : Int64
@@ -155,7 +157,6 @@ pub struct CausalRing {
   priv mut frame : Int64
   priv mut active_cause : CauseId
   priv mut active_root : CauseId
-  priv roots : Map[Int64, Int64]
 }
 
 ///|
@@ -177,7 +178,6 @@ pub fn CausalRing::new(
     frame: 0L,
     active_cause: CauseId::none(),
     active_root: CauseId::none(),
-    roots: Map([]),
   }
 }
 
@@ -248,19 +248,42 @@ pub fn CausalRing::current_root(self : CausalRing) -> CauseId {
 }
 
 ///|
+fn CausalRing::find_entry(self : CausalRing, cause : CauseId) -> CausalEntry? {
+  if !cause.is_valid() || self.count == 0 {
+    return None
+  }
+  let id = cause.0
+  let first_seq = self.next_seq - self.count.to_int64()
+  if id < first_seq || id >= self.next_seq {
+    return None
+  }
+  let offset = (id - first_seq).to_int()
+  let len = self.entries.length()
+  let start = if len == self.capacity { self.head } else { 0 }
+  let idx = (start + offset) % len
+  let entry = self.entries[idx]
+  if entry.cause.0 == id {
+    Some(entry)
+  } else {
+    None
+  }
+}
+
+///|
 /// Resolve the root `CauseId` for `cause` if known in the active ring, or `cause`
 /// itself if valid and untracked, or `CauseId::none()` when invalid.
 pub fn CausalRing::root_of(self : CausalRing, cause : CauseId) -> CauseId {
   if !cause.is_valid() {
     return CauseId::none()
   }
-  match self.roots.get(cause.0) {
-    Some(r) => CauseId(r)
+  match self.find_entry(cause) {
+    Some(e) => e.root
     None => cause
   }
 }
 
 ///|
+#owned(label)
 fn CausalRing::push_entry(
   self : CausalRing,
   parent : CauseId,
@@ -282,16 +305,11 @@ fn CausalRing::push_entry(
     kind,
     label,
   }
-  self.roots[cause.0] = root.0
   if self.entries.length() < self.capacity {
-    self.entries.push(Some(entry))
+    self.entries.push(entry)
     self.count = self.entries.length()
   } else {
-    match self.entries[self.head] {
-      Some(evicted) => self.roots.remove(evicted.cause.0)
-      None => ()
-    }
-    self.entries[self.head] = Some(entry)
+    self.entries[self.head] = entry
     self.head = (self.head + 1) % self.capacity
     self.count = self.capacity
   }
@@ -363,6 +381,7 @@ pub fn CausalRing::record_consequence(
 ///|
 /// Execute `body` with `cause` installed as the active causal parent (and its
 /// resolved root as the active root), restoring the previous cause on exit or raise.
+#locals(body)
 pub fn[R] CausalRing::with_cause(
   self : CausalRing,
   cause : CauseId,
@@ -409,10 +428,7 @@ pub fn CausalRing::entries(self : CausalRing) -> Array[CausalEntry] {
   let start = if len == self.capacity { self.head } else { 0 }
   for i in 0..<self.count {
     let idx = (start + i) % len
-    match self.entries[idx] {
-      Some(e) => out.push(e)
-      None => ()
-    }
+    out.push(self.entries[idx])
   }
   out
 }
@@ -431,9 +447,9 @@ pub fn CausalRing::entries_for_root(
   let start = if len == self.capacity { self.head } else { 0 }
   for i in 0..<self.count {
     let idx = (start + i) % len
-    match self.entries[idx] {
-      Some(e) if e.root == root => out.push(e)
-      _ => ()
+    let e = self.entries[idx]
+    if e.root == root {
+      out.push(e)
     }
   }
   out
@@ -448,15 +464,11 @@ pub fn CausalRing::chain(
   if !cause.is_valid() || self.count == 0 {
     return []
   }
-  let by_id : Map[Int64, CausalEntry] = Map([])
-  for e in self.entries() {
-    by_id[e.cause.0] = e
-  }
   let rev : Array[CausalEntry] = []
   let mut cur = cause
   let mut steps = 0
   while cur.is_valid() && steps < self.count {
-    match by_id.get(cur.0) {
+    match self.find_entry(cur) {
       Some(e) => {
         rev.push(e)
         cur = e.parent
@@ -478,7 +490,6 @@ pub fn CausalRing::chain(
 /// Clear all retained entries and reset counters on this `CausalRing`.
 pub fn CausalRing::clear(self : CausalRing) -> Unit {
   self.entries.clear()
-  self.roots.clear()
   self.head = 0
   self.count = 0
   self.total_recorded = 0L
@@ -489,6 +500,8 @@ pub fn CausalRing::clear(self : CausalRing) -> Unit {
 ///|
 /// Diagnostic record of a bare untracked reactive `.get()` caught by
 /// `Graph::with_strict_read_guard`.
+/// Acyclic: holds only Int32 and immutable String.
+#unsafe_cycle_free
 #derive(Eq, Debug)
 pub(all) struct UntrackedRead {
   node_id : Int32
@@ -591,14 +604,25 @@ pub fn Graph::advance_causal_frame(self : Graph) -> Int64 {
 }
 
 ///|
+#inline
 fn Graph::check_read_guard(
   self : Graph,
   node_id : Int32,
   kind : String,
 ) -> Unit {
-  if self.strict_read_depth > 0 &&
-    self.untracked_depth == 0 &&
-    self.topo.listener() < 0 {
+  if self.strict_read_depth > 0 {
+    self.check_read_guard_slow(node_id, kind)
+  }
+}
+
+///|
+#inline(never)
+fn Graph::check_read_guard_slow(
+  self : Graph,
+  node_id : Int32,
+  kind : String,
+) -> Unit {
+  if self.untracked_depth == 0 && self.topo.listener() < 0 {
     let info : UntrackedRead = { node_id, kind, }
     self.untracked_reads.push(info)
     match self.strict_handler {
@@ -618,6 +642,7 @@ fn Graph::check_read_guard(
 /// is listening (`listener < 0`) and outside `untracked_batch` / `untrack` is
 /// recorded (and optionally reported via `on_violation` or aborted when
 /// `abort_on_violation` is `true`).
+#locals(body)
 pub fn[R] Graph::with_strict_read_guard(
   self : Graph,
   body : () -> R raise?,

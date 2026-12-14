@@ -109,6 +109,7 @@ pub fn Scope::dispose(self : Scope) -> Unit {
 ///|
 /// Run `body` inside a nested namespace. Lazy thunks capture their allocation
 /// namespace and restore it when demanded.
+#locals(body)
 pub fn[T] Scope::ns(
   self : Scope,
   name : Name,
@@ -127,6 +128,7 @@ pub fn[T] Scope::ns(
 }
 
 ///|
+#locals(body)
 fn[T] Scope::with_path(self : Scope, path : Name, body : () -> T) -> T {
   let prev = self.path
   self.path = path
@@ -180,6 +182,7 @@ pub extend Art with Debug::{to_repr}
 
 ///|
 /// Create an immutable articulation (allocates zero reactive graph nodes).
+#owned(value)
 pub fn[T] Scope::put(self : Scope, value : T) -> Art[T] {
   self.check_live()
   { id: alloc_art_id(), scope: self, kind: Constant(value), }
@@ -270,6 +273,14 @@ pub fn[T] Art::node_id(self : Art[T]) -> Int32? {
 }
 
 ///|
+#valtype
+#derive(Eq, Hash)
+priv struct NsName {
+  ns : Name
+  name : Name
+}
+
+///|
 priv struct NamedEntry[A, T] {
   arg_sig : @Reactive.Signal[A]
   art : Art[T]
@@ -284,7 +295,8 @@ pub struct MemoTable[A, T] {
   priv mut body : ((A) -> T)?
   priv max_entries : Int32?
   priv mut root_named : Map[Name, NamedEntry[A, T]]
-  priv mut ns_named : Map[(Name, Name), NamedEntry[A, T]]
+  priv mut ns_named : Map[NsName, NamedEntry[A, T]]
+  priv mut root_structural : Map[A, Art[T]]
   priv mut structural : Map[(Name, A), Art[T]]
   priv mut sweep_struct : (() -> Int32)?
 }
@@ -304,6 +316,7 @@ pub fn[A, T] MemoTable::new(
     max_entries,
     root_named: Default::default(),
     ns_named: Default::default(),
+    root_structural: Default::default(),
     structural: Default::default(),
     sweep_struct: None,
   }
@@ -311,6 +324,7 @@ pub fn[A, T] MemoTable::new(
     table.body = None
     table.root_named = Default::default()
     table.ns_named = Default::default()
+    table.root_structural = Default::default()
     table.structural = Default::default()
     table.sweep_struct = None
   })
@@ -338,7 +352,10 @@ pub fn[A, T] MemoTable::recursive(
 ///|
 /// Return total cached entries currently retained by this table.
 pub fn[A, T] MemoTable::len(self : MemoTable[A, T]) -> Int32 {
-  self.root_named.length() + self.ns_named.length() + self.structural.length()
+  self.root_named.length() +
+  self.ns_named.length() +
+  self.root_structural.length() +
+  self.structural.length()
 }
 
 ///|
@@ -371,7 +388,7 @@ pub fn[A, T] MemoTable::sweep_unobserved(self : MemoTable[A, T]) -> Int32 {
       None => ()
     }
   }
-  let dead_ns : Array[(Name, Name)] = []
+  let dead_ns : Array[NsName] = []
   for key, entry in self.ns_named {
     match entry.art.node_id() {
       Some(nid) if !topo.is_running(nid) &&
@@ -432,7 +449,7 @@ pub fn[A : Eq, T : Eq] MemoTable::named(
   let path = s.path
   let existing = match path {
     Unit => self.root_named.get(name)
-    _ => self.ns_named.get((path, name))
+    _ => self.ns_named.get({ ns: path, name, })
   }
   let entry = match existing {
     Some(e) => {
@@ -456,7 +473,7 @@ pub fn[A : Eq, T : Eq] MemoTable::named(
       let e : NamedEntry[A, T] = { arg_sig, art, }
       match path {
         Unit => self.root_named[name] = e
-        _ => self.ns_named[(path, name)] = e
+        _ => self.ns_named[{ ns: path, name, }] = e
       }
       e
     }
@@ -484,13 +501,40 @@ pub fn[A : Hash + Eq, T : Eq] MemoTable::structural(
       kind: NaiveThunk(() => s.with_path(captured_path, () => body(arg))),
     }
   }
-  let key = (s.path, arg)
-  match self.structural.get(key) {
+  let path = s.path
+  let existing = match path {
+    Unit => self.root_structural.get(arg)
+    _ => self.structural.get((path, arg))
+  }
+  match existing {
     Some(art) => art
     None => {
       if self.sweep_struct is None {
         self.sweep_struct = Some(() => {
           let topo = self.scope.graph.topology()
+          let mut n = 0
+          let dead_root : Array[A] = []
+          for k, art in self.root_structural {
+            match art.node_id() {
+              Some(nid) if !topo.is_running(nid) &&
+                topo.has_run(nid) &&
+                topo.observer_count(nid) == 0 => dead_root.push(k)
+              _ => ()
+            }
+          }
+          for k in dead_root {
+            match self.root_structural.get(k) {
+              Some(art) => {
+                match art.node_id() {
+                  Some(nid) => topo.dispose_owner(nid)
+                  None => ()
+                }
+                self.root_structural.remove(k)
+                n += 1
+              }
+              None => ()
+            }
+          }
           let dead : Array[(Name, A)] = []
           for k, art in self.structural {
             match art.node_id() {
@@ -500,7 +544,6 @@ pub fn[A : Hash + Eq, T : Eq] MemoTable::structural(
               _ => ()
             }
           }
-          let mut n = 0
           for k in dead {
             match self.structural.get(k) {
               Some(art) => {
@@ -518,14 +561,14 @@ pub fn[A : Hash + Eq, T : Eq] MemoTable::structural(
         })
       }
       self.maybe_sweep()
-      let captured_path = s.path
       let memo = s.graph.run_with_owner(s.owner, () => {
-        s.graph.lazy_memo(() => {
-          s.with_path(captured_path, () => self.body.unwrap()(arg))
-        })
+        s.graph.lazy_memo(() => s.with_path(path, () => self.body.unwrap()(arg)))
       })
       let art : Art[T] = { id: alloc_art_id(), scope: s, kind: Thunk(memo), }
-      self.structural[key] = art
+      match path {
+        Unit => self.root_structural[arg] = art
+        _ => self.structural[(path, arg)] = art
+      }
       art
     }
   }
@@ -545,7 +588,8 @@ pub fn[A : Hash + Eq, T : Eq] MemoTable::call(
 pub struct CellTable[T] {
   priv scope : Scope
   priv mut root_named : Map[Name, Art[T]]
-  priv mut ns_named : Map[(Name, Name), Art[T]]
+  priv mut ns_named : Map[NsName, Art[T]]
+  priv mut root_interned : Map[T, Art[T]]
   priv mut interned : Map[(Name, T), Art[T]]
 }
 
@@ -557,11 +601,13 @@ pub fn[T] CellTable::new(scope : Scope) -> CellTable[T] {
     scope,
     root_named: Default::default(),
     ns_named: Default::default(),
+    root_interned: Default::default(),
     interned: Default::default(),
   }
   scope.releases.push(() => {
     cells.root_named = Default::default()
     cells.ns_named = Default::default()
+    cells.root_interned = Default::default()
     cells.interned = Default::default()
   })
   cells
@@ -579,7 +625,7 @@ pub fn[T : Eq] CellTable::cell(
   let path = s.path
   let existing = match path {
     Unit => self.root_named.get(name)
-    _ => self.ns_named.get((path, name))
+    _ => self.ns_named.get({ ns: path, name, })
   }
   let art = match existing {
     Some(a) => {
@@ -590,7 +636,7 @@ pub fn[T : Eq] CellTable::cell(
       let a = s.cell(value)
       match path {
         Unit => self.root_named[name] = a
-        _ => self.ns_named[(path, name)] = a
+        _ => self.ns_named[{ ns: path, name, }] = a
       }
       a
     }
@@ -612,12 +658,19 @@ pub fn[T : Hash + Eq] CellTable::intern(
 ) -> Art[T] {
   let s = self.scope
   s.check_live()
-  let key = (s.path, value)
-  match self.interned.get(key) {
+  let path = s.path
+  let existing = match path {
+    Unit => self.root_interned.get(value)
+    _ => self.interned.get((path, value))
+  }
+  match existing {
     Some(art) => art
     None => {
       let art = s.put(value)
-      self.interned[key] = art
+      match path {
+        Unit => self.root_interned[value] = art
+        _ => self.interned[(path, value)] = art
+      }
       art
     }
   }

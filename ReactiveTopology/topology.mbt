@@ -6,6 +6,8 @@ pub fn Topology::new() -> Topology {
   {
     nodes: [],
     free: [],
+    seen_stamp: [],
+    next_seen_stamp: 0L,
     listener: NONE,
     owner: NONE,
     updates: None,
@@ -34,6 +36,7 @@ pub fn Topology::new() -> Topology {
 ///|
 /// Install or clear an external host schedule hook invoked once after each
 /// top-level dirty flush (e.g. to request a UI animation frame).
+#owned(hook)
 pub fn Topology::set_schedule_hook(
   self : Topology,
   hook : (() -> Unit)?,
@@ -56,7 +59,7 @@ pub fn Topology::trigger_schedule(self : Topology) -> Unit {
 }
 
 ///|
-fn Topology::take_queue(self : Topology) -> Array[(Int32, Int32)] {
+fn Topology::take_queue(self : Topology) -> Array[NodeEntry] {
   match self.queue_pool.pop() {
     Some(q) => q
     None => []
@@ -64,7 +67,7 @@ fn Topology::take_queue(self : Topology) -> Array[(Int32, Int32)] {
 }
 
 ///|
-fn Topology::recycle_queue(self : Topology, q : Array[(Int32, Int32)]) -> Unit {
+fn Topology::recycle_queue(self : Topology, q : Array[NodeEntry]) -> Unit {
   if self.queue_pool.length() < 8 {
     q.clear()
     self.queue_pool.push(q)
@@ -77,10 +80,12 @@ fn Topology::alloc(self : Topology, kind : Kind) -> Int32 {
     Some(id) => {
       let n = self.nodes[id]
       n.reset(kind, @ReactiveKernel.generation_next(n.generation))
+      self.seen_stamp[id] = -1L
       id
     }
     None => {
       self.nodes.push(Node::new(kind, 1))
+      self.seen_stamp.push(-1L)
       self.nodes.length() - 1
     }
   }
@@ -90,7 +95,7 @@ fn Topology::alloc(self : Topology, kind : Kind) -> Int32 {
 /// Allocate a handle-owned signal node released via `Topology::drop_handle`.
 pub fn Topology::signal_node(self : Topology) -> Int32 {
   let id = self.alloc(Signal)
-  self.nodes[id].handle = true
+  self.nodes[id].set_handle(true)
   id
 }
 
@@ -206,6 +211,7 @@ pub fn Topology::lookup_frame(self : Topology, key : Int32) -> Int32? {
 
 ///|
 /// Return whether the generation-tagged handle `(id, generation)` still names a live node.
+#inline
 pub fn Topology::live(self : Topology, id : Int32, generation : Int32) -> Bool {
   id >= 0 &&
   id < self.nodes.length() &&
@@ -240,19 +246,19 @@ pub fn Topology::kind(self : Topology, id : Int32) -> Kind {
 ///|
 /// Return whether node `id` has been disposed.
 pub fn Topology::disposed(self : Topology, id : Int32) -> Bool {
-  self.nodes[id].disposed
+  self.nodes[id].is_disposed()
 }
 
 ///|
 /// Return the number of active downstream observers subscribed to node `id`.
 pub fn Topology::observer_count(self : Topology, id : Int32) -> Int32 {
-  self.nodes[id].obs_id.length()
+  self.nodes[id].obs.length()
 }
 
 ///|
 /// Return whether computation node `id` is currently executing on the stack.
 pub fn Topology::is_running(self : Topology, id : Int32) -> Bool {
-  is_node(id) && id < self.nodes.length() && self.nodes[id].running
+  is_node(id) && id < self.nodes.length() && self.nodes[id].is_running()
 }
 
 ///|
@@ -264,7 +270,7 @@ pub fn Topology::has_run(self : Topology, id : Int32) -> Bool {
 ///|
 /// Mark node `id` as externally referenced by a handle until `drop_handle`.
 pub fn Topology::set_handle(self : Topology, id : Int32) -> Unit {
-  self.nodes[id].handle = true
+  self.nodes[id].set_handle(true)
 }
 
 ///|
@@ -278,17 +284,18 @@ pub fn Topology::drop_handle(self : Topology, id : Int32) -> Unit {
   if n.kind == Free {
     return
   }
-  n.handle = false
-  if n.kind == Signal || n.disposed {
+  n.set_handle(false)
+  if n.kind == Signal || n.is_disposed() {
     self.unlink_observers(id)
     self.release(id)
-  } else if n.owner == NONE && n.kind == Memo && n.obs_id.length() == 0 {
+  } else if n.owner == NONE && n.kind == Memo && n.obs.length() == 0 {
     self.dispose(id)
   }
 }
 
 ///|
 /// Return the currently active owner id (`NONE`, `UNOWNED`, `DISPOSED`, or node id).
+#inline
 pub fn Topology::owner(self : Topology) -> Int32 {
   self.owner
 }
@@ -303,6 +310,7 @@ pub fn Topology::set_owner(self : Topology, owner : Int32) -> Int32 {
 
 ///|
 /// Enter `owner` as the active owner and return a generation-checked `SavedOwner`.
+#inline
 pub fn Topology::enter_owner(self : Topology, owner : Int32) -> SavedOwner {
   let previous = self.owner
   self.owner = owner
@@ -318,10 +326,11 @@ pub fn Topology::enter_owner(self : Topology, owner : Int32) -> SavedOwner {
 
 ///|
 /// Restore the owner saved by `enter_owner` (`DISPOSED` if it was disposed meanwhile).
+#inline
 pub fn Topology::leave_owner(self : Topology, saved : SavedOwner) -> Unit {
   self.owner = if is_node(saved.id) {
     let n = self.nodes[saved.id]
-    if n.generation == saved.generation && !n.disposed {
+    if n.generation == saved.generation && !n.is_disposed() {
       saved.id
     } else {
       DISPOSED
@@ -333,12 +342,14 @@ pub fn Topology::leave_owner(self : Topology, saved : SavedOwner) -> Unit {
 
 ///|
 /// Return the currently tracking listener computation id (or `NONE`).
+#inline
 pub fn Topology::listener(self : Topology) -> Int32 {
   self.listener
 }
 
 ///|
 /// Replace the current listener id and return the previous one.
+#inline
 pub fn Topology::set_listener(self : Topology, listener : Int32) -> Int32 {
   let previous = self.listener
   self.listener = listener
@@ -371,13 +382,15 @@ pub fn Topology::set_on_release(
 
 ///|
 /// Return whether node `id` is a live (non-disposed) owner.
+#inline
 pub fn Topology::is_live_owner(self : Topology, id : Int32) -> Bool {
-  is_node(id) && id < self.nodes.length() && !self.nodes[id].disposed
+  is_node(id) && id < self.nodes.length() && !self.nodes[id].is_disposed()
 }
 
 ///|
 /// Register cleanup callback `f` on the current owner. Runs immediately under
 /// `DISPOSED`; returns `false` when no live owner is active.
+#owned(f)
 pub fn Topology::on_cleanup(self : Topology, f : () -> Unit) -> Bool {
   if self.owner == DISPOSED {
     f()
@@ -433,19 +446,27 @@ pub fn Topology::take_runaway(self : Topology) -> Bool {
 ///|
 fn Topology::queue_effect(self : Topology, id : Int32) -> Unit {
   self.nodes[id].queued_at = self.exec
-  let entry = (id, self.nodes[id].generation)
+  let entry : NodeEntry = { id, gen: self.nodes[id].generation, }
   match self.effects {
     Some(q) => q.push(entry)
-    None => self.effects = Some([entry])
+    None => {
+      let q = self.take_queue()
+      q.push(entry)
+      self.effects = Some(q)
+    }
   }
 }
 
 ///|
 fn Topology::queue_update(self : Topology, id : Int32) -> Unit {
   self.nodes[id].queued_at = self.exec
-  let entry = (id, self.nodes[id].generation)
+  let entry : NodeEntry = { id, gen: self.nodes[id].generation, }
   match self.updates {
     Some(q) => q.push(entry)
-    None => self.updates = Some([entry])
+    None => {
+      let q = self.take_queue()
+      q.push(entry)
+      self.updates = Some(q)
+    }
   }
 }
