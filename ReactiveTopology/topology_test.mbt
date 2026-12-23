@@ -149,7 +149,7 @@ test "parking defers effects and park guard runs before parked children" {
 test "schedule hook coalesces multiple notifications inside one batch" {
   let t = @ReactiveTopology.Topology::new()
   let ticks = Ref(0)
-  t.set_schedule_hook(Some(() => ticks.val += 1))
+  let stop = t.on_schedule(() => ticks.val += 1)
   t.trigger_schedule()
   assert_eq(ticks.val, 1)
   t.batch(() => {
@@ -158,9 +158,33 @@ test "schedule hook coalesces multiple notifications inside one batch" {
     t.trigger_schedule()
   })
   assert_eq(ticks.val, 2)
-  t.set_schedule_hook(None)
+  stop()
   t.trigger_schedule()
   assert_eq(ticks.val, 2)
+}
+
+///|
+test "each schedule hook lives until it is stopped" {
+  let t = @ReactiveTopology.Topology::new()
+  let log : Array[String] = []
+  let stop_a = t.on_schedule(() => log.push("a"))
+  let stop_b : Ref[() -> Unit] = Ref(() => ())
+  stop_b.val = t.on_schedule(() => {
+    log.push("b")
+    (stop_b.val)()
+  })
+  let stop_c = t.on_schedule(() => log.push("c"))
+  t.trigger_schedule()
+  assert_eq(log, ["a", "b", "c"])
+  t.batch(() => t.trigger_schedule())
+  assert_eq(log, ["a", "b", "c", "a", "c"])
+  stop_c()
+  stop_c()
+  t.trigger_schedule()
+  assert_eq(log, ["a", "b", "c", "a", "c", "a"])
+  stop_a()
+  t.trigger_schedule()
+  assert_eq(log.length(), 6)
 }
 
 ///|
@@ -285,7 +309,7 @@ test "nested runaway in run_updates clears queues in place without clobbering ou
     )
   })
   let ticks = Ref(0)
-  t.set_schedule_hook(Some(() => ticks.val += 1))
+  let stop = t.on_schedule(() => ticks.val += 1)
   t.run_updates(true, () => {
     armed.val = true
     t.notify(a)
@@ -299,7 +323,7 @@ test "nested runaway in run_updates clears queues in place without clobbering ou
   let before = b_runs.val
   t.notify(b)
   assert_eq(b_runs.val, before + 1)
-  t.set_schedule_hook(None)
+  stop()
   t.dispose_owner(root)
   t.drop_handle(a)
   t.drop_handle(b)

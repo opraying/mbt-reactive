@@ -147,10 +147,10 @@ test "Graph::reconcile_keyed preserves surviving rows and computes LIS moves" {
 }
 
 ///|
-test "Graph::set_schedule_hook fires once per batch of signal writes" {
+test "Graph::on_schedule fires once per batch of signal writes" {
   let g = @Reactive.Graph::new()
   let ticks = Ref(0)
-  g.set_schedule_hook(Some(() => ticks.val += 1))
+  let stop = g.on_schedule(() => ticks.val += 1)
   let a = g.signal(0)
   let b = g.signal(0)
   ignore(a.set(1))
@@ -161,7 +161,7 @@ test "Graph::set_schedule_hook fires once per batch of signal writes" {
     ignore(a.set(4))
   })
   assert_eq(ticks.val, 2)
-  g.set_schedule_hook(None)
+  stop()
   ignore(a.set(5))
   assert_eq(ticks.val, 2)
 }

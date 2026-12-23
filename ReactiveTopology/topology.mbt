@@ -20,7 +20,7 @@ pub fn Topology::new() -> Topology {
     dirty_stack: [],
     ancestors_buf: [],
     queue_pool: [],
-    on_schedule: None,
+    schedule_hooks: [],
     notified_in_round: false,
     stats_evaluations: 0L,
     stats_cache_hits: 0L,
@@ -34,27 +34,38 @@ pub fn Topology::new() -> Topology {
 }
 
 ///|
-/// Install or clear an external host schedule hook invoked once after each
-/// top-level dirty flush (e.g. to request a UI animation frame).
+/// Call `hook` once after each top-level dirty flush (e.g. to request a UI
+/// animation frame) until the returned function is called. Every root drawn
+/// from the same topology has its own hook.
 #owned(hook)
-pub fn Topology::set_schedule_hook(
-  self : Topology,
-  hook : (() -> Unit)?,
-) -> Unit {
-  self.on_schedule = hook
+pub fn Topology::on_schedule(self : Topology, hook : () -> Unit) -> () -> Unit {
+  // A box of its own: the same function may be given twice.
+  let entry = Ref(hook)
+  self.schedule_hooks.push(entry)
+  () => self.schedule_hooks.retain(other => !physical_equal(other, entry))
 }
 
 ///|
 /// Signal that host-observable reactive state changed. Invokes the installed
-/// schedule hook immediately outside a round, or once when the active round ends.
+/// schedule hooks immediately outside a round, or once when the active round ends.
 pub fn Topology::trigger_schedule(self : Topology) -> Unit {
   if self.updates is Some(_) || self.effects is Some(_) {
     self.notified_in_round = true
   } else {
-    match self.on_schedule {
-      Some(cb) => cb()
-      None => ()
-    }
+    self.run_schedule_hooks()
+  }
+}
+
+///|
+fn Topology::run_schedule_hooks(self : Topology) -> Unit {
+  match self.schedule_hooks {
+    [] => ()
+    [only] => (only.val)()
+    // A hook may take itself or another one out.
+    many =>
+      for hook in many.copy() {
+        (hook.val)()
+      }
   }
 }
 

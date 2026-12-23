@@ -179,6 +179,7 @@ pub fn[T : Eq] Graph::memo(Self, () -> T) -> Memo[T]
 pub fn[T] Graph::memo_with(Self, () -> T, same~ : (T, T) -> Bool) -> Memo[T]
 pub fn Graph::new() -> Self
 pub fn Graph::on_cleanup(Self, () -> Unit) -> Unit
+pub fn Graph::on_schedule(Self, () -> Unit) -> () -> Unit
 pub fn[T] Graph::peek_context(Self, Context[T]) -> T
 pub fn[T] Graph::provide(Self, ContextKey[T], T) -> Bool
 pub fn[T] Graph::provide_context(Self, Context[T], () -> T) -> Bool
@@ -195,7 +196,6 @@ pub fn[R] Graph::root(Self, () -> R raise?) -> (Owner, R) raise?
 pub fn[R] Graph::run_with_owner(Self, Owner, () -> R raise?) -> R raise?
 pub fn[K : Eq + Hash] Graph::selector_index(Self, K) -> SelectorIndex[K]
 pub fn[K : Eq + Hash] Graph::selector_index_of(Self, ReadSignal[K]) -> SelectorIndex[K]
-pub fn Graph::set_schedule_hook(Self, (() -> Unit)?) -> Unit
 pub fn[T : Eq] Graph::signal(Self, T) -> Signal[T]
 pub fn[T] Graph::signal_with(Self, T, same~ : (T, T) -> Bool) -> Signal[T]
 pub fn Graph::snapshot(Self) -> Array[@ReactiveTopology.NodeInfo]

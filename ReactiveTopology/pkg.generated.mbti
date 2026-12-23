@@ -120,6 +120,7 @@ pub fn Topology::new() -> Self
 pub fn Topology::notify(Self, Int32) -> Unit
 pub fn Topology::observer_count(Self, Int32) -> Int32
 pub fn Topology::on_cleanup(Self, () -> Unit) -> Bool
+pub fn Topology::on_schedule(Self, () -> Unit) -> () -> Unit
 pub fn Topology::owned_signal_node(Self) -> Int32
 pub fn Topology::owner(Self) -> Int32
 pub fn Topology::parent(Self, Int32) -> Int32
@@ -136,7 +137,6 @@ pub fn Topology::set_listener(Self, Int32) -> Int32
 pub fn Topology::set_on_release(Self, Int32, (() -> Unit)?) -> Unit
 pub fn Topology::set_owner(Self, Int32) -> Int32
 pub fn Topology::set_park_guard(Self, Int32, Int32) -> Unit
-pub fn Topology::set_schedule_hook(Self, (() -> Unit)?) -> Unit
 pub fn Topology::signal_node(Self) -> Int32
 pub fn Topology::slots(Self) -> (Int32, Int32)
 pub fn Topology::snapshot(Self) -> Array[NodeInfo]

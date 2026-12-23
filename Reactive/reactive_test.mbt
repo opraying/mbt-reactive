@@ -5,8 +5,8 @@ suberror TestBoom {
 }
 
 ///|
-test "version returns 0.1.7" {
-  assert_eq(@Reactive.version(), "0.1.7")
+test "version returns 0.1.8" {
+  assert_eq(@Reactive.version(), "0.1.8")
 }
 
 ///|

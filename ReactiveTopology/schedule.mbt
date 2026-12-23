@@ -30,10 +30,7 @@ pub fn[R] Topology::run_updates(
       self.runs = 0L
       if self.notified_in_round {
         self.notified_in_round = false
-        match self.on_schedule {
-          Some(cb) => cb()
-          None => ()
-        }
+        self.run_schedule_hooks()
       }
     }
   }

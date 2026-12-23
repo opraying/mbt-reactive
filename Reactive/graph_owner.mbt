@@ -65,10 +65,11 @@ pub fn Graph::topology(self : Graph) -> @ReactiveTopology.Topology {
 }
 
 ///|
-/// Install or clear a host schedule hook invoked once after each top-level dirty
-/// flush (e.g. to request a UI frame).
-pub fn Graph::set_schedule_hook(self : Graph, hook : (() -> Unit)?) -> Unit {
-  self.topo.set_schedule_hook(hook)
+/// Call `hook` once after each top-level dirty flush (e.g. to request a UI
+/// frame) until the returned function is called. Every window drawn from the
+/// graph has its own hook.
+pub fn Graph::on_schedule(self : Graph, hook : () -> Unit) -> () -> Unit {
+  self.topo.on_schedule(hook)
 }
 
 ///|

@@ -339,7 +339,7 @@ pub struct Topology {
   priv dirty_stack : Array[Int32]
   priv ancestors_buf : Array[Int32]
   priv queue_pool : Array[Array[NodeEntry]]
-  priv mut on_schedule : (() -> Unit)?
+  priv schedule_hooks : Array[Ref[() -> Unit]]
   priv mut notified_in_round : Bool
   priv mut stats_evaluations : Int64
   priv mut stats_cache_hits : Int64
